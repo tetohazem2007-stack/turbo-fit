@@ -11,15 +11,21 @@ import type {
   UserProfile,
 } from '../types';
 
-const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
-const supabasePublishableKey = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim();
+const rawUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
+const supabaseUrl =
+  rawUrl && /^https?:\/\//i.test(rawUrl) ? rawUrl : 'https://example.supabase.co';
+const supabasePublishableKey =
+  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim() ||
+  'placeholder-key';
 
-
-export const isSupabaseConfigured = Boolean(supabaseUrl && supabasePublishableKey);
+export const isSupabaseConfigured = Boolean(
+  rawUrl && /^https?:\/\//i.test(rawUrl) && supabasePublishableKey !== 'placeholder-key'
+);
 
 export const supabase = createClient(
-  supabaseUrl || 'https://placeholder.supabase.co',
-  supabasePublishableKey || 'placeholder-key',
+  supabaseUrl,
+  supabasePublishableKey,
+
   {
     auth: {
       persistSession: true,
