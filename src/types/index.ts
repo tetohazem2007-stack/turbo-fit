@@ -54,6 +54,39 @@ export type MuscleGroup =
 
 export type EquipmentType = 'barbell' | 'dumbbell' | 'cable' | 'machine' | 'bodyweight';
 
+export type MachineVisualSubtype =
+  | 'barbell_bench'
+  | 'squat_rack'
+  | 'barbell_free'
+  | 'dumbbell'
+  | 'cable_tower'
+  | 'lat_pulldown'
+  | 'leg_press'
+  | 'hack_pendulum'
+  | 'leg_ext_curl'
+  | 'pec_deck'
+  | 'chest_press_machine'
+  | 'row_machine'
+  | 'calf_machine'
+  | 'ab_machine'
+  | 'bodyweight_rig';
+
+export type AtlasRegion =
+  | 'quads'
+  | 'deltoids'
+  | 'chest'
+  | 'back'
+  | 'hamstrings_glutes'
+  | 'arms'
+  | 'core'
+  | 'calves';
+
+export interface AnatomicalSegmentFocus {
+  region: AtlasRegion;
+  activeHeads: LocalizedText[];
+  assistingHeads?: LocalizedText[];
+}
+
 export interface ExerciseItem {
   id: string;
   name: LocalizedText;
@@ -62,6 +95,8 @@ export interface ExerciseItem {
   secondaryMuscles: MuscleGroup[];
   equipment: LocalizedText;
   equipmentType: EquipmentType;
+  visualSubtype?: MachineVisualSubtype;
+  anatomicalFocus?: AnatomicalSegmentFocus;
   isCompound?: boolean;
   defaultSets: number;
   defaultReps: string;

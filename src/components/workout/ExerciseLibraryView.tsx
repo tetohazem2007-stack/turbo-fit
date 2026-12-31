@@ -1,9 +1,15 @@
 import { Dumbbell, Search } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { CATEGORY_BY_ID, EXERCISE_CATEGORIES, EXERCISE_LIBRARY } from '../../data/exercises';
+import {
+  CATEGORY_BY_ID,
+  EXERCISE_CATEGORIES,
+  EXERCISE_LIBRARY,
+  resolveAnatomicalFocus,
+} from '../../data/exercises';
 import { MUSCLE_LABELS } from '../../i18n/translations';
 import type { ExerciseCategory, ExerciseItem } from '../../types';
+import { EquipmentVisualCard } from './EquipmentVisualCard';
 import { MuscleAnatomySVG } from './MuscleAnatomySVG';
 
 export const ExerciseLibraryView: React.FC = () => {
@@ -103,9 +109,12 @@ export const ExerciseLibraryView: React.FC = () => {
           </div>
         </div>
 
+        <EquipmentVisualCard exercise={selectedExercise} compact />
+
         <MuscleAnatomySVG
           primaryMuscles={selectedExercise.primaryMuscles}
           secondaryMuscles={selectedExercise.secondaryMuscles}
+          anatomicalFocus={resolveAnatomicalFocus(selectedExercise)}
           compact
         />
       </div>

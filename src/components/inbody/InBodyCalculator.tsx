@@ -15,36 +15,58 @@ import { useAuth } from '../../context/AuthContext';
 import { ACTIVITY_LABELS, GOAL_LABELS } from '../../i18n/translations';
 import type { ActivityLevel, CoachSubmissionPayload, FitnessGoal, InBodyInput } from '../../types';
 import { calculateInBodyEstimate } from '../../utils/inbodyCalculator';
+import { clampOnCommit, parseOptionalNumeric, sanitizeNumericDraft } from '../../utils/numericInput';
 import { buildCoachSubmissionWhatsappUrl } from '../../utils/whatsapp';
 
 export const InBodyCalculator: React.FC = () => {
   const { language, t, submitInBodyToCoach, showToast } = useApp();
   const { user, profile } = useAuth();
 
-  const [input, setInput] = useState<InBodyInput>({
-    gender: 'male',
-    age: 26,
-    heightCm: 176,
-    weightKg: 80,
-    activityLevel: 'moderate',
-    goal: 'cut',
-  });
+  const [gender, setGender] = useState<'male' | 'female'>('male');
+  const [activityLevel, setActivityLevel] = useState<ActivityLevel>('moderate');
+  const [goal, setGoal] = useState<FitnessGoal>('cut');
+
+  // Blank-first numeric drafts (never snap to 0 or default while typing/clearing)
+  const [ageDraft, setAgeDraft] = useState('');
+  const [heightDraft, setHeightDraft] = useState('');
+  const [weightDraft, setWeightDraft] = useState('');
+  const [neckDraft, setNeckDraft] = useState('');
+  const [waistDraft, setWaistDraft] = useState('');
+  const [hipDraft, setHipDraft] = useState('');
 
   const [notes, setNotes] = useState('');
   const [sending, setSending] = useState(false);
   const [justSent, setJustSent] = useState(false);
 
+  const input: InBodyInput = useMemo(
+    () => ({
+      gender,
+      age: clampOnCommit(ageDraft, { min: 14, max: 85, fallback: 26, integer: true }) ?? 26,
+      heightCm:
+        clampOnCommit(heightDraft, { min: 120, max: 230, fallback: 176, integer: true }) ?? 176,
+      weightKg: clampOnCommit(weightDraft, { min: 30, max: 240, fallback: 80 }) ?? 80,
+      activityLevel,
+      goal,
+      neckCm: parseOptionalNumeric(neckDraft),
+      waistCm: parseOptionalNumeric(waistDraft),
+      hipCm: gender === 'female' ? parseOptionalNumeric(hipDraft) : undefined,
+    }),
+    [gender, ageDraft, heightDraft, weightDraft, activityLevel, goal, neckDraft, waistDraft, hipDraft]
+  );
+
   const estimate = useMemo(() => calculateInBodyEstimate(input), [input]);
 
-  const updateField = <K extends keyof InBodyInput>(key: K, value: InBodyInput[K]) => {
-    setInput((prev) => ({ ...prev, [key]: value }));
-    setJustSent(false);
-  };
-
-  const parseOptionalNum = (raw: string): number | undefined => {
-    if (!raw.trim()) return undefined;
-    const n = parseFloat(raw);
-    return Number.isNaN(n) || n <= 0 ? undefined : n;
+  const commitDraft = (
+    draft: string,
+    setter: (v: string) => void,
+    opts: { min?: number; max?: number; integer?: boolean }
+  ) => {
+    if (!draft.trim()) {
+      setter('');
+      return;
+    }
+    const clamped = clampOnCommit(draft, opts);
+    setter(clamped !== undefined ? String(clamped) : '');
   };
 
   const clientDisplayName = profile?.full_name || profile?.email || 'Client';
@@ -113,9 +135,12 @@ export const InBodyCalculator: React.FC = () => {
             <button
               key={g}
               type="button"
-              onClick={() => updateField('gender', g)}
+              onClick={() => {
+                setGender(g);
+                setJustSent(false);
+              }}
               className={`py-2.5 rounded-xl text-xs font-extrabold border transition-all ${
-                input.gender === g
+                gender === g
                   ? 'bg-[#991B1B] text-white border-[#991B1B]'
                   : 'bg-[#09090B] text-[#D4D4D8] border-[#26262C]'
               }`}
@@ -129,13 +154,16 @@ export const InBodyCalculator: React.FC = () => {
           <div>
             <label className="block text-[11px] font-semibold text-[#D4D4D8] mb-1">{t('age')}</label>
             <input
-              type="number"
+              type="text"
               inputMode="numeric"
-              min={14}
-              max={85}
-              value={input.age}
-              onChange={(e) => updateField('age', Number(e.target.value) || 25)}
-              className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-2 py-2.5 text-sm font-extrabold text-white text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
+              placeholder="26"
+              value={ageDraft}
+              onChange={(e) => {
+                setAgeDraft(sanitizeNumericDraft(e.target.value, false));
+                setJustSent(false);
+              }}
+              onBlur={() => commitDraft(ageDraft, setAgeDraft, { min: 14, max: 85, integer: true })}
+              className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-2 py-2.5 text-sm font-extrabold text-white placeholder:text-zinc-600 text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
             />
           </div>
           <div>
@@ -143,13 +171,18 @@ export const InBodyCalculator: React.FC = () => {
               {t('heightCm')}
             </label>
             <input
-              type="number"
+              type="text"
               inputMode="numeric"
-              min={120}
-              max={230}
-              value={input.heightCm}
-              onChange={(e) => updateField('heightCm', Number(e.target.value) || 170)}
-              className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-2 py-2.5 text-sm font-extrabold text-white text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
+              placeholder="176"
+              value={heightDraft}
+              onChange={(e) => {
+                setHeightDraft(sanitizeNumericDraft(e.target.value, false));
+                setJustSent(false);
+              }}
+              onBlur={() =>
+                commitDraft(heightDraft, setHeightDraft, { min: 120, max: 230, integer: true })
+              }
+              className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-2 py-2.5 text-sm font-extrabold text-white placeholder:text-zinc-600 text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
             />
           </div>
           <div>
@@ -157,14 +190,16 @@ export const InBodyCalculator: React.FC = () => {
               {t('weightKg')}
             </label>
             <input
-              type="number"
+              type="text"
               inputMode="decimal"
-              step="0.5"
-              min={30}
-              max={240}
-              value={input.weightKg}
-              onChange={(e) => updateField('weightKg', Number(e.target.value) || 70)}
-              className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-2 py-2.5 text-sm font-extrabold text-white text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
+              placeholder="80"
+              value={weightDraft}
+              onChange={(e) => {
+                setWeightDraft(sanitizeNumericDraft(e.target.value, true));
+                setJustSent(false);
+              }}
+              onBlur={() => commitDraft(weightDraft, setWeightDraft, { min: 30, max: 240 })}
+              className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-2 py-2.5 text-sm font-extrabold text-white placeholder:text-zinc-600 text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
             />
           </div>
         </div>
@@ -178,9 +213,12 @@ export const InBodyCalculator: React.FC = () => {
               <button
                 key={g}
                 type="button"
-                onClick={() => updateField('goal', g)}
+                onClick={() => {
+                  setGoal(g);
+                  setJustSent(false);
+                }}
                 className={`py-2.5 px-2 rounded-xl text-xs font-extrabold border transition-all ${
-                  input.goal === g
+                  goal === g
                     ? 'bg-[#991B1B] text-white border-[#991B1B]'
                     : 'bg-[#09090B] text-[#D4D4D8] border-[#26262C]'
                 }`}
@@ -196,8 +234,11 @@ export const InBodyCalculator: React.FC = () => {
             {t('activityLevel')}
           </label>
           <select
-            value={input.activityLevel}
-            onChange={(e) => updateField('activityLevel', e.target.value as ActivityLevel)}
+            value={activityLevel}
+            onChange={(e) => {
+              setActivityLevel(e.target.value as ActivityLevel);
+              setJustSent(false);
+            }}
             className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-3 py-2.5 text-xs font-bold text-white focus:border-[#991B1B] focus:outline-none"
           >
             {(['sedentary', 'light', 'moderate', 'active', 'very_active'] as ActivityLevel[]).map(
@@ -223,39 +264,51 @@ export const InBodyCalculator: React.FC = () => {
           </div>
           <p className="text-[11px] text-[#D4D4D8]">{t('circumferencesHint')}</p>
 
-          <div className={`grid gap-2 ${input.gender === 'female' ? 'grid-cols-3' : 'grid-cols-2'}`}>
+          <div className={`grid gap-2 ${gender === 'female' ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <div>
               <label className="block text-[10px] text-[#D4D4D8] mb-1">{t('neckCm')}</label>
               <input
-                type="number"
+                type="text"
                 inputMode="decimal"
                 placeholder="38"
-                value={input.neckCm ?? ''}
-                onChange={(e) => updateField('neckCm', parseOptionalNum(e.target.value))}
-                className="w-full rounded-lg bg-[#141417] border border-[#26262C] px-2.5 py-2 text-xs font-bold text-white text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
+                value={neckDraft}
+                onChange={(e) => {
+                  setNeckDraft(sanitizeNumericDraft(e.target.value, true));
+                  setJustSent(false);
+                }}
+                onBlur={() => commitDraft(neckDraft, setNeckDraft, { min: 20, max: 70 })}
+                className="w-full rounded-lg bg-[#141417] border border-[#26262C] px-2.5 py-2 text-xs font-bold text-white placeholder:text-zinc-600 text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
               />
             </div>
             <div>
               <label className="block text-[10px] text-[#D4D4D8] mb-1">{t('waistCm')}</label>
               <input
-                type="number"
+                type="text"
                 inputMode="decimal"
                 placeholder="86"
-                value={input.waistCm ?? ''}
-                onChange={(e) => updateField('waistCm', parseOptionalNum(e.target.value))}
-                className="w-full rounded-lg bg-[#141417] border border-[#26262C] px-2.5 py-2 text-xs font-bold text-white text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
+                value={waistDraft}
+                onChange={(e) => {
+                  setWaistDraft(sanitizeNumericDraft(e.target.value, true));
+                  setJustSent(false);
+                }}
+                onBlur={() => commitDraft(waistDraft, setWaistDraft, { min: 40, max: 190 })}
+                className="w-full rounded-lg bg-[#141417] border border-[#26262C] px-2.5 py-2 text-xs font-bold text-white placeholder:text-zinc-600 text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
               />
             </div>
-            {input.gender === 'female' && (
+            {gender === 'female' && (
               <div>
                 <label className="block text-[10px] text-[#D4D4D8] mb-1">{t('hipCm')}</label>
                 <input
-                  type="number"
+                  type="text"
                   inputMode="decimal"
                   placeholder="96"
-                  value={input.hipCm ?? ''}
-                  onChange={(e) => updateField('hipCm', parseOptionalNum(e.target.value))}
-                  className="w-full rounded-lg bg-[#141417] border border-[#26262C] px-2.5 py-2 text-xs font-bold text-white text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
+                  value={hipDraft}
+                  onChange={(e) => {
+                    setHipDraft(sanitizeNumericDraft(e.target.value, true));
+                    setJustSent(false);
+                  }}
+                  onBlur={() => commitDraft(hipDraft, setHipDraft, { min: 50, max: 200 })}
+                  className="w-full rounded-lg bg-[#141417] border border-[#26262C] px-2.5 py-2 text-xs font-bold text-white placeholder:text-zinc-600 text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
                 />
               </div>
             )}

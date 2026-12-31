@@ -2,10 +2,13 @@ import {
   AlertCircle,
   CalendarDays,
   Check,
+  Clock,
   Dumbbell,
   Flame,
+  Info,
   Loader2,
   Moon,
+  Pill,
   Plus,
   RefreshCw,
   Search,
@@ -21,7 +24,23 @@ import {
   EXERCISE_CATEGORIES,
   EXERCISE_LIBRARY,
   findExerciseByName,
+  resolveAnatomicalFocus,
 } from '../../data/exercises';
+import {
+  getSupplementName,
+  getSupplementReference,
+  getSupplementTiming,
+  matchesSupplementSearch,
+  SUPPLEMENT_BRANDS,
+  SUPPLEMENT_CATALOG,
+  SUPPLEMENT_CATEGORY_TABS,
+  SUPPLEMENT_TIMING_PRESETS,
+  SUPPLEMENT_UNITS,
+  type SupplementCatalogItem,
+  type SupplementCategoryTab,
+  type SupplementUnit,
+  type WeeklyPlanSupplement,
+} from '../../data/supplements';
 import {
   FOOD_PRESET_TABS,
   getPresetName,
@@ -48,6 +67,8 @@ import type {
   WeeklyPlanMeal,
   WeeklyPlanTraining,
 } from '../../types';
+import { clampOnCommit, parseOptionalNumeric, sanitizeNumericDraft } from '../../utils/numericInput';
+import { parseDayNotesMeta, serializeDayNotesMeta } from '../../utils/weeklySupplements';
 import { EquipmentVisualCard } from '../workout/EquipmentVisualCard';
 import { MuscleAnatomySVG } from '../workout/MuscleAnatomySVG';
 
@@ -58,6 +79,7 @@ interface WeeklyPlannerWidgetProps {
 }
 
 type EquipmentFilterTab = 'all' | 'compound' | EquipmentType;
+type PlannerInnerTab = 'meals' | 'training' | 'supplements';
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 const QUANTITY_OPTIONS = [0.5, 1, 1.5, 2, 3] as const;
@@ -75,7 +97,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
   );
 
   const [selectedDay, setSelectedDay] = useState<number>(1);
-  const [innerTab, setInnerTab] = useState<'meals' | 'training'>('meals');
+  const [innerTab, setInnerTab] = useState<PlannerInnerTab>('meals');
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -87,9 +109,10 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
   const [togglingRest, setTogglingRest] = useState(false);
   const [savingMeal, setSavingMeal] = useState(false);
   const [savingTraining, setSavingTraining] = useState(false);
+  const [savingSupplement, setSavingSupplement] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Add Meal form
+  // Add Meal form (blank-first calories input)
   const [showMealForm, setShowMealForm] = useState(false);
   const [mealTitle, setMealTitle] = useState('');
   const [mealDesc, setMealDesc] = useState('');
@@ -116,8 +139,8 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
     const entryLine = `${qtyPrefix}${displayName} — ${displayServing} (${scaledCalories} ${t('kcal')})`;
     setMealDesc((prev) => (prev.trim() ? `${prev.trim()}\n${entryLine}` : entryLine));
     setMealCalories((prev) => {
-      const parsed = parseInt(prev.trim(), 10);
-      const base = !Number.isNaN(parsed) && parsed > 0 ? parsed : 0;
+      const parsed = parseOptionalNumeric(prev);
+      const base = parsed !== undefined && parsed > 0 ? Math.round(parsed) : 0;
       return String(base + scaledCalories);
     });
     setJustAddedPresetId(item.id);
@@ -126,16 +149,17 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
     }, 900);
   };
 
-  // Add Training form + Expanded Exercise Picker
+  // Add Training form + Expanded Exercise Picker (blank-first sets & reps drafts)
   const [showTrainingForm, setShowTrainingForm] = useState(false);
   const [exerciseName, setExerciseName] = useState('');
-  const [setsReps, setSetsReps] = useState('3 × 10-12');
+  const [setsDraft, setSetsDraft] = useState('');
+  const [repsDraft, setRepsDraft] = useState('');
   const [exerciseNotes, setExerciseNotes] = useState('');
   const [exerciseSearch, setExerciseSearch] = useState('');
   const [exerciseEquipFilter, setExerciseEquipFilter] = useState<EquipmentFilterTab>('all');
   const [exerciseCatFilter, setExerciseCatFilter] = useState<'all' | ExerciseCategory>('all');
   const [selectedLibraryEx, setSelectedLibraryEx] = useState<ExerciseItem | null>(
-    EXERCISE_LIBRARY.find((e) => e.id === 'lateral_raise') || EXERCISE_LIBRARY[0]
+    EXERCISE_LIBRARY.find((e) => e.id === 'barbell_squat') || EXERCISE_LIBRARY[0]
   );
 
   const filteredExercises = useMemo(() => {
@@ -182,7 +206,39 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
   const handlePickLibraryExercise = (ex: ExerciseItem) => {
     setSelectedLibraryEx(ex);
     setExerciseName(ex.name[language]);
-    setSetsReps(`${ex.defaultSets} × ${ex.defaultReps}`);
+    setSetsDraft(String(ex.defaultSets));
+    setRepsDraft(ex.defaultReps);
+  };
+
+  // Add Supplement form + Egypt-market searchable/brand/category catalog (blank-first dose input)
+  const [showSupplementForm, setShowSupplementForm] = useState(false);
+  const [suppSearch, setSuppSearch] = useState('');
+  const [suppCategory, setSuppCategory] = useState<SupplementCategoryTab>('all');
+  const [suppBrandFilter, setSuppBrandFilter] = useState<string>('all');
+  const [selectedCatalogSupp, setSelectedCatalogSupp] = useState<SupplementCatalogItem | null>(null);
+  const [suppName, setSuppName] = useState('');
+  const [suppBrand, setSuppBrand] = useState('');
+  const [suppDoseDraft, setSuppDoseDraft] = useState('');
+  const [suppUnit, setSuppUnit] = useState<SupplementUnit>('g');
+  const [suppTiming, setSuppTiming] = useState('');
+  const [suppNotes, setSuppNotes] = useState('');
+
+  const filteredSupplements = useMemo(() => {
+    return SUPPLEMENT_CATALOG.filter((item) => {
+      if (suppCategory !== 'all' && item.category !== suppCategory) return false;
+      if (suppBrandFilter !== 'all' && item.brand !== suppBrandFilter) return false;
+      return matchesSupplementSearch(item, suppSearch);
+    });
+  }, [suppCategory, suppBrandFilter, suppSearch]);
+
+  const handlePickCatalogSupplement = (item: SupplementCatalogItem) => {
+    setSelectedCatalogSupp(item);
+    setSuppName(getSupplementName(item, language));
+    setSuppBrand(item.brand);
+    setSuppUnit(item.defaultUnit);
+    setSuppTiming(getSupplementTiming(item, language));
+    // Pre-populate reference serving as editable preset; coach can clear to "" anytime without 0-locking
+    setSuppDoseDraft(item.defaultDose);
   };
 
   const loadPlan = useCallback(async () => {
@@ -232,6 +288,12 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
         (a, b) => a.exercise_order - b.exercise_order || a.created_at.localeCompare(b.created_at)
       );
   }, [currentDayRow, trainings]);
+
+  const currentDayMeta = useMemo(
+    () => parseDayNotesMeta(currentDayRow?.notes),
+    [currentDayRow?.notes]
+  );
+  const currentDaySupplements = currentDayMeta.supplements;
 
   const upsertDayInState = (updated: WeeklyPlanDay) => {
     setDays((prev) => {
@@ -283,13 +345,13 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
           ? Math.max(...currentDayMeals.map((m) => m.meal_number)) + 1
           : 1;
 
-      const parsedCals = mealCalories.trim() ? parseInt(mealCalories.trim(), 10) : null;
+      const parsedCals = clampOnCommit(mealCalories, { min: 0, max: 6000, integer: true });
       const created = await addWeeklyPlanMeal({
         dayId: dayRow.id,
         mealNumber: nextMealNumber,
         title: mealTitle.trim() || undefined,
         foodDescription: mealDesc.trim(),
-        calories: parsedCals !== null && !Number.isNaN(parsedCals) ? parsedCals : null,
+        calories: parsedCals !== undefined ? parsedCals : null,
       });
 
       setMeals((prev) => [...prev, created]);
@@ -341,17 +403,22 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
           ? Math.max(...currentDayTrainings.map((tr) => tr.exercise_order)) + 1
           : 1;
 
+      const finalSets = clampOnCommit(setsDraft, { min: 1, max: 20, fallback: 3, integer: true }) ?? 3;
+      const finalReps = repsDraft.trim() || '10-12';
+      const combinedSetsReps = `${finalSets} × ${finalReps}`;
+
       const created = await addWeeklyPlanTraining({
         dayId: dayRow.id,
         exerciseOrder: nextOrder,
         exerciseName: exerciseName.trim(),
-        setsReps: setsReps.trim() || '3 × 10-12',
+        setsReps: combinedSetsReps,
         notes: exerciseNotes.trim() || undefined,
       });
 
       setTrainings((prev) => [...prev, created]);
       setExerciseName('');
-      setSetsReps('3 × 10-12');
+      setSetsDraft('');
+      setRepsDraft('');
       setExerciseNotes('');
       setExerciseSearch('');
       setExerciseEquipFilter('all');
@@ -374,6 +441,97 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
       showToast(t('trainingDeletedToast'));
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to delete exercise');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleAddSupplement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isEditable || !user || !suppName.trim() || savingSupplement) return;
+
+    const finalDoseNum = clampOnCommit(suppDoseDraft, {
+      min: 0.1,
+      max: 100000,
+      fallback: selectedCatalogSupp ? Number(selectedCatalogSupp.defaultDose) || 1 : 1,
+    });
+    const finalDoseStr =
+      finalDoseNum !== undefined
+        ? String(finalDoseNum)
+        : selectedCatalogSupp?.defaultDose || '1';
+
+    setSavingSupplement(true);
+    try {
+      const nextItem: WeeklyPlanSupplement = {
+        id:
+          typeof crypto !== 'undefined' && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `supp-${Date.now()}`,
+        catalog_id: selectedCatalogSupp?.id ?? null,
+        brand: suppBrand.trim() || t('customBrandFallback'),
+        name: suppName.trim(),
+        dose: finalDoseStr,
+        unit: suppUnit,
+        timing: suppTiming.trim() || null,
+        notes: suppNotes.trim() || null,
+        reference_serving: selectedCatalogSupp
+          ? getSupplementReference(selectedCatalogSupp, language)
+          : null,
+        created_at: new Date().toISOString(),
+      };
+
+      const nextNotes = serializeDayNotesMeta({
+        v: 1,
+        note: currentDayMeta.note,
+        supplements: [...currentDaySupplements, nextItem],
+      });
+
+      const updatedDay = await ensureWeeklyPlanDay({
+        clientId,
+        dayOfWeek: selectedDay,
+        updatedBy: user.id,
+        notes: nextNotes,
+      });
+
+      upsertDayInState(updatedDay);
+      setSelectedCatalogSupp(null);
+      setSuppName('');
+      setSuppBrand('');
+      setSuppDoseDraft('');
+      setSuppUnit('g');
+      setSuppTiming('');
+      setSuppNotes('');
+      setSuppSearch('');
+      setSuppCategory('all');
+      setSuppBrandFilter('all');
+      setShowSupplementForm(false);
+      showToast(t('supplementAddedToast'));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to add supplement');
+    } finally {
+      setSavingSupplement(false);
+    }
+  };
+
+  const handleDeleteSupplement = async (suppId: string) => {
+    if (!isEditable || !user || deletingId) return;
+    setDeletingId(suppId);
+    try {
+      const nextNotes = serializeDayNotesMeta({
+        v: 1,
+        note: currentDayMeta.note,
+        supplements: currentDaySupplements.filter((s) => s.id !== suppId),
+      });
+      const updatedDay = await ensureWeeklyPlanDay({
+        clientId,
+        dayOfWeek: selectedDay,
+        updatedBy: user.id,
+        notes: nextNotes,
+      });
+      upsertDayInState(updatedDay);
+      showToast(t('supplementDeletedToast'));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to remove supplement');
     } finally {
       setDeletingId(null);
     }
@@ -416,6 +574,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                 setSelectedDay(dayNum);
                 setShowMealForm(false);
                 setShowTrainingForm(false);
+                setShowSupplementForm(false);
               }}
               className={`relative py-2 px-1 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-all ${
                 isSelected
@@ -485,19 +644,19 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
         )}
       </div>
 
-      {/* Inner Day Tabs: Meals & Training */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#09090B] border border-[#26262C]">
+      {/* Inner Day Tabs: Meals, Training & Supplements */}
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#09090B] border border-[#26262C]">
         <button
           type="button"
           onClick={() => setInnerTab('meals')}
-          className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+          className={`py-2 px-1.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
             innerTab === 'meals'
               ? 'bg-[#991B1B] text-white'
               : 'text-[#D4D4D8] hover:text-white'
           }`}
         >
-          <UtensilsCrossed className="w-3.5 h-3.5" />
-          <span>
+          <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">
             {t('mealsTab')} ({currentDayMeals.length})
           </span>
         </button>
@@ -505,15 +664,30 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
         <button
           type="button"
           onClick={() => setInnerTab('training')}
-          className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+          className={`py-2 px-1.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
             innerTab === 'training'
               ? 'bg-[#991B1B] text-white'
               : 'text-[#D4D4D8] hover:text-white'
           }`}
         >
-          <Dumbbell className="w-3.5 h-3.5" />
-          <span>
-            {t('trainingTab')} ({isCurrentRestDay ? t('restDayBadge') : currentDayTrainings.length})
+          <Dumbbell className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">
+            {t('trainingTab')} ({isCurrentRestDay ? t('restDayShort') : currentDayTrainings.length})
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setInnerTab('supplements')}
+          className={`py-2 px-1.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
+            innerTab === 'supplements'
+              ? 'bg-[#991B1B] text-white'
+              : 'text-[#D4D4D8] hover:text-white'
+          }`}
+        >
+          <Pill className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">
+            {t('supplementsTab')} ({currentDaySupplements.length})
           </span>
         </button>
       </div>
@@ -593,7 +767,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                   </span>
                 </div>
 
-                {/* Bilingual Food Preset Picker: Search Bar + Horizontal Category Tabs + Quantity */}
+                {/* Bilingual Food Preset Picker: Search Bar + Category Tabs + Quantity Pills */}
                 <div className="rounded-xl bg-[#141417] border border-[#26262C] p-2.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
@@ -604,7 +778,6 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                         {t('foodPresetPickerHint')}
                       </p>
                     </div>
-                    {/* Quantity Multiplier Pills */}
                     <div className="flex items-center gap-1 shrink-0">
                       <span className="text-[10px] font-bold text-zinc-400">
                         {t('quantityLabel')}:
@@ -751,7 +924,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                   value={mealTitle}
                   onChange={(e) => setMealTitle(e.target.value)}
                   placeholder={t('mealTitlePlaceholder')}
-                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white text-start focus:border-[#991B1B] focus:outline-none"
+                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white placeholder:text-zinc-600 text-start focus:border-[#991B1B] focus:outline-none"
                 />
                 <textarea
                   rows={3}
@@ -759,17 +932,20 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                   value={mealDesc}
                   onChange={(e) => setMealDesc(e.target.value)}
                   placeholder={t('mealDescPlaceholder')}
-                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white text-start focus:border-[#991B1B] focus:outline-none"
+                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white placeholder:text-zinc-600 text-start focus:border-[#991B1B] focus:outline-none"
                 />
                 <input
-                  type="number"
-                  min={0}
-                  max={5000}
+                  type="text"
                   inputMode="numeric"
                   value={mealCalories}
-                  onChange={(e) => setMealCalories(e.target.value)}
+                  onChange={(e) => setMealCalories(sanitizeNumericDraft(e.target.value, false))}
+                  onBlur={() => {
+                    if (!mealCalories.trim()) return;
+                    const clamped = clampOnCommit(mealCalories, { min: 0, max: 6000, integer: true });
+                    if (clamped !== undefined) setMealCalories(String(clamped));
+                  }}
                   placeholder={t('mealCaloriesPlaceholder')}
-                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white text-start tabular-nums focus:border-[#991B1B] focus:outline-none"
+                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white placeholder:text-zinc-600 text-start tabular-nums focus:border-[#991B1B] focus:outline-none"
                 />
                 <div className="flex items-center gap-2 pt-0.5">
                   <button
@@ -790,6 +966,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                       setShowMealForm(false);
                       setFoodSearch('');
                       setFoodCategory('all');
+                      setFoodQty(1);
                     }}
                     className="px-3.5 py-2 rounded-xl bg-[#141417] border border-[#26262C] text-xs font-bold text-[#D4D4D8] hover:text-white"
                   >
@@ -808,7 +985,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
               </button>
             ))}
         </div>
-      ) : (
+      ) : innerTab === 'training' ? (
         /* ==================== TRAINING TAB ==================== */
         <div className="space-y-3" dir={language === 'ar' ? 'rtl' : 'ltr'}>
           {isCurrentRestDay ? (
@@ -871,17 +1048,18 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                         )}
                       </div>
 
-                      {/* 3D Machine / Equipment Visual Card */}
+                      {/* Pro-Grade Machine / Equipment Visual Card */}
                       <EquipmentVisualCard
                         exercise={matchedEx}
                         fallbackLabel={item.exercise_name}
                         compact
                       />
 
-                      {/* 3D Front/Back Anatomical Muscle Diagram */}
+                      {/* 3D Anatomical Body + Med-School Atlas Segment Callout */}
                       <MuscleAnatomySVG
                         primaryMuscles={matchedEx?.primaryMuscles ?? []}
                         secondaryMuscles={matchedEx?.secondaryMuscles ?? []}
+                        anatomicalFocus={resolveAnatomicalFocus(matchedEx)}
                         compact
                       />
 
@@ -895,7 +1073,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                 })
               )}
 
-              {/* Coach/Admin Add Exercise Controls with Expanded Exercise Picker */}
+              {/* Coach/Admin Add Exercise Controls with Expanded Library Picker */}
               {isEditable &&
                 (showTrainingForm ? (
                   <form
@@ -1023,6 +1201,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                         <MuscleAnatomySVG
                           primaryMuscles={activePreviewExercise?.primaryMuscles ?? []}
                           secondaryMuscles={activePreviewExercise?.secondaryMuscles ?? []}
+                          anatomicalFocus={resolveAnatomicalFocus(activePreviewExercise)}
                           compact
                         />
                       </div>
@@ -1067,7 +1246,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                                       {EQUIPMENT_TYPE_LABELS[ex.equipmentType][language]}
                                     </span>
                                     {ex.isCompound && (
-                                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[9.5px] font-bold text-amber-300">
+                                      <span className="px-1.5 py-0.5 rounded bg-[#1F1F26] border border-[#32323D] text-[9.5px] font-bold text-[#D4D4D8]">
                                         {t('compoundBadge')}
                                       </span>
                                     )}
@@ -1077,7 +1256,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                                       .map((m) => MUSCLE_LABELS[m][language])
                                       .join(' • ')}
                                     {ex.secondaryMuscles.length > 0 && (
-                                      <span className="text-amber-300/90">
+                                      <span className="text-[#C9989E]">
                                         {' · '}
                                         {ex.secondaryMuscles
                                           .map((m) => MUSCLE_LABELS[m][language])
@@ -1103,22 +1282,53 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                       value={exerciseName}
                       onChange={(e) => setExerciseName(e.target.value)}
                       placeholder={t('exerciseNamePlaceholder')}
-                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white text-start focus:border-[#991B1B] focus:outline-none"
+                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white placeholder:text-zinc-600 text-start focus:border-[#991B1B] focus:outline-none"
                     />
-                    <input
-                      type="text"
-                      required
-                      value={setsReps}
-                      onChange={(e) => setSetsReps(e.target.value)}
-                      placeholder={t('setsRepsPlaceholder')}
-                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white text-start focus:border-[#991B1B] focus:outline-none"
-                    />
+
+                    {/* Blank-first Sets & Reps inputs */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-[#D4D4D8] mb-1">
+                          {t('sets')}
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={setsDraft}
+                          onChange={(e) => setSetsDraft(sanitizeNumericDraft(e.target.value, false))}
+                          onBlur={() => {
+                            if (!setsDraft.trim()) return;
+                            const clamped = clampOnCommit(setsDraft, {
+                              min: 1,
+                              max: 20,
+                              integer: true,
+                            });
+                            if (clamped !== undefined) setSetsDraft(String(clamped));
+                          }}
+                          placeholder={t('setsPlaceholder')}
+                          className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs font-bold text-white placeholder:text-zinc-600 text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-[#D4D4D8] mb-1">
+                          {t('reps')}
+                        </label>
+                        <input
+                          type="text"
+                          value={repsDraft}
+                          onChange={(e) => setRepsDraft(e.target.value)}
+                          placeholder={t('repsPlaceholder')}
+                          className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs font-bold text-white placeholder:text-zinc-600 text-center focus:border-[#991B1B] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
                     <input
                       type="text"
                       value={exerciseNotes}
                       onChange={(e) => setExerciseNotes(e.target.value)}
                       placeholder={t('trainingNotesPlaceholder')}
-                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white text-start focus:border-[#991B1B] focus:outline-none"
+                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white placeholder:text-zinc-600 text-start focus:border-[#991B1B] focus:outline-none"
                     />
                     <div className="flex items-center gap-2 pt-0.5">
                       <button
@@ -1150,13 +1360,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowTrainingForm(true);
-                      if (!exerciseName && selectedLibraryEx) {
-                        setExerciseName(selectedLibraryEx.name[language]);
-                        setSetsReps(`${selectedLibraryEx.defaultSets} × ${selectedLibraryEx.defaultReps}`);
-                      }
-                    }}
+                    onClick={() => setShowTrainingForm(true)}
                     className="w-full py-2.5 px-3 rounded-xl border border-dashed border-[#991B1B]/70 hover:bg-[#991B1B]/15 text-xs font-extrabold text-[#FCA5A5] hover:text-white flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Plus className="w-4 h-4" />
@@ -1165,6 +1369,374 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                 ))}
             </>
           )}
+        </div>
+      ) : (
+        /* ==================== SUPPLEMENTS TAB (EGYPT MARKET + COACH OVERRIDE) ==================== */
+        <div className="space-y-3" dir={language === 'ar' ? 'rtl' : 'ltr'}>
+          {/* Concise Non-Medical Reference Serving Badge */}
+          <div className="rounded-xl bg-[#1C1214] border border-[#991B1B]/50 px-3 py-2 flex items-start gap-2 text-[10.5px] text-[#FCA5A5] leading-relaxed">
+            <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#DC2626]" />
+            <span>{t('supplementDisclaimerBadge')}</span>
+          </div>
+
+          {currentDaySupplements.length === 0 ? (
+            <p className="text-xs text-zinc-400 bg-[#09090B] border border-[#26262C] rounded-xl p-4 text-center">
+              {t('noSupplementsForDay')}
+            </p>
+          ) : (
+            currentDaySupplements.map((supp) => (
+              <div
+                key={supp.id}
+                className="rounded-xl bg-[#09090B] border border-[#26262C] p-3.5 space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-full bg-[#141417] border border-[#26262C] text-[10px] font-bold text-[#D4D4D8]">
+                        {supp.brand}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-lg bg-[#991B1B] text-white text-[10.5px] font-extrabold tabular-nums">
+                        {supp.dose} {supp.unit}
+                      </span>
+                    </div>
+                    <p className="text-xs font-extrabold text-white">{supp.name}</p>
+                  </div>
+
+                  {isEditable && (
+                    <button
+                      type="button"
+                      disabled={deletingId === supp.id}
+                      onClick={() => void handleDeleteSupplement(supp.id)}
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 shrink-0 disabled:opacity-40"
+                      aria-label={t('delete')}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {supp.timing && (
+                  <p className="text-[11px] text-[#FCA5A5] font-bold flex items-center gap-1.5">
+                    <Clock className="w-3 h-3 shrink-0" />
+                    <span>{supp.timing}</span>
+                  </p>
+                )}
+
+                {supp.notes && (
+                  <p className="text-[11px] text-[#D4D4D8] leading-relaxed">{supp.notes}</p>
+                )}
+
+                {supp.reference_serving && (
+                  <p className="text-[10px] text-zinc-500">
+                    {t('supplementRefServingPrefix')}: {supp.reference_serving}
+                  </p>
+                )}
+              </div>
+            ))
+          )}
+
+          {/* Coach/Admin Add Supplement Controls */}
+          {isEditable &&
+            (showSupplementForm ? (
+              <form
+                onSubmit={(e) => void handleAddSupplement(e)}
+                dir={language === 'ar' ? 'rtl' : 'ltr'}
+                className="rounded-xl bg-[#09090B] border border-[#991B1B]/60 p-3.5 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-extrabold text-white">{t('addSupplementBtn')}</p>
+                  <span className="text-[10px] font-bold text-[#D4D4D8] tabular-nums">
+                    {filteredSupplements.length} {t('foodPresetItemsCount')}
+                  </span>
+                </div>
+
+                {/* Searchable, Category- & Brand-Filterable Egypt Supplement Catalog */}
+                <div className="rounded-xl bg-[#141417] border border-[#26262C] p-2.5 space-y-2.5">
+                  {/* Search Bar */}
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={suppSearch}
+                      onChange={(e) => setSuppSearch(e.target.value)}
+                      placeholder={t('supplementSearchPlaceholder')}
+                      className="w-full rounded-xl bg-[#09090B] border border-[#26262C] ps-9 pe-8 py-2 text-xs text-white placeholder:text-zinc-500 text-start focus:border-[#991B1B] focus:outline-none"
+                    />
+                    {suppSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setSuppSearch('')}
+                        aria-label={t('clearFilters')}
+                        className="absolute top-1/2 -translate-y-1/2 end-2.5 p-0.5 rounded text-zinc-400 hover:text-white"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Category Tabs */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    {SUPPLEMENT_CATEGORY_TABS.map((tab) => {
+                      const isActive = suppCategory === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setSuppCategory(tab.id)}
+                          className={`shrink-0 px-2.5 py-1 rounded-lg text-[10.5px] font-bold border whitespace-nowrap transition-colors ${
+                            isActive
+                              ? 'bg-[#991B1B] text-white border-[#991B1B]'
+                              : 'bg-[#09090B] text-[#D4D4D8] border-[#26262C] hover:border-[#991B1B]/60 hover:text-white'
+                          }`}
+                        >
+                          {language === 'ar' ? tab.labelAr : tab.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Brand Filter Chips */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setSuppBrandFilter('all')}
+                      className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold border whitespace-nowrap transition-colors ${
+                        suppBrandFilter === 'all'
+                          ? 'bg-[#1C1214] text-[#FCA5A5] border-[#991B1B]'
+                          : 'bg-[#09090B] text-zinc-400 border-[#26262C] hover:text-white'
+                      }`}
+                    >
+                      {t('allBrands')}
+                    </button>
+                    {SUPPLEMENT_BRANDS.map((brand) => {
+                      const isActive = suppBrandFilter === brand;
+                      return (
+                        <button
+                          key={brand}
+                          type="button"
+                          onClick={() => setSuppBrandFilter(brand)}
+                          className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold border whitespace-nowrap transition-colors ${
+                            isActive
+                              ? 'bg-[#1C1214] text-[#FCA5A5] border-[#991B1B]'
+                              : 'bg-[#09090B] text-zinc-400 border-[#26262C] hover:text-white'
+                          }`}
+                        >
+                          {brand}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Scrollable Supplement Catalog */}
+                  <div className="max-h-48 overflow-y-auto space-y-1.5 pe-0.5">
+                    {filteredSupplements.length === 0 ? (
+                      <div className="rounded-xl bg-[#09090B] border border-[#26262C] p-3 text-center space-y-1.5">
+                        <p className="text-[11px] text-zinc-400">{t('noMatchingSupplements')}</p>
+                        {(suppSearch || suppCategory !== 'all' || suppBrandFilter !== 'all') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSuppSearch('');
+                              setSuppCategory('all');
+                              setSuppBrandFilter('all');
+                            }}
+                            className="text-[11px] font-bold text-[#FCA5A5] hover:text-white underline"
+                          >
+                            {t('clearFilters')}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      filteredSupplements.map((item) => {
+                        const isPicked = selectedCatalogSupp?.id === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handlePickCatalogSupplement(item)}
+                            className={`w-full rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2 text-start transition-colors ${
+                              isPicked
+                                ? 'bg-[#1C1214] border-[#991B1B]'
+                                : 'bg-[#09090B] border-[#26262C] hover:border-[#991B1B]/70'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[11px] font-extrabold text-white truncate">
+                                {getSupplementName(item, language)}
+                              </p>
+                              <p className="text-[10px] text-[#D4D4D8] truncate mt-0.5">
+                                {item.brand} • {getSupplementReference(item, language)}
+                              </p>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-lg bg-[#141417] border border-[#26262C] text-[10px] font-extrabold text-[#FCA5A5] shrink-0 tabular-nums">
+                              {item.defaultDose} {item.defaultUnit}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Selected Supplement Reference Hint + Quick Preset Button */}
+                {selectedCatalogSupp && (
+                  <div className="rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                    <span className="text-[#D4D4D8]">
+                      {t('supplementRefServingPrefix')}:{' '}
+                      <strong className="text-white">
+                        {getSupplementReference(selectedCatalogSupp, language)}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSuppDoseDraft(selectedCatalogSupp.defaultDose);
+                        setSuppUnit(selectedCatalogSupp.defaultUnit);
+                      }}
+                      className="text-[10px] font-extrabold text-[#FCA5A5] hover:text-white underline"
+                    >
+                      {t('useReferenceDoseBtn')}
+                    </button>
+                  </div>
+                )}
+
+                {/* Editable Supplement Name & Brand (supports any custom product) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={suppName}
+                    onChange={(e) => setSuppName(e.target.value)}
+                    placeholder={t('supplementNamePlaceholder')}
+                    className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white placeholder:text-zinc-600 text-start focus:border-[#991B1B] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={suppBrand}
+                    onChange={(e) => setSuppBrand(e.target.value)}
+                    placeholder={t('supplementBrandPlaceholder')}
+                    className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white placeholder:text-zinc-600 text-start focus:border-[#991B1B] focus:outline-none"
+                  />
+                </div>
+
+                {/* Blank-First Dose Input + Unit Selector */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#D4D4D8] mb-1">
+                      {t('supplementDoseLabel')}
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={suppDoseDraft}
+                      onChange={(e) => setSuppDoseDraft(sanitizeNumericDraft(e.target.value, true))}
+                      onBlur={() => {
+                        if (!suppDoseDraft.trim()) return;
+                        const clamped = clampOnCommit(suppDoseDraft, { min: 0.1, max: 100000 });
+                        if (clamped !== undefined) setSuppDoseDraft(String(clamped));
+                      }}
+                      placeholder={
+                        selectedCatalogSupp
+                          ? selectedCatalogSupp.defaultDose
+                          : t('supplementDosePlaceholder')
+                      }
+                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs font-extrabold text-white placeholder:text-zinc-600 text-center tabular-nums focus:border-[#991B1B] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#D4D4D8] mb-1">
+                      {t('supplementUnitLabel')}
+                    </label>
+                    <select
+                      value={suppUnit}
+                      onChange={(e) => setSuppUnit(e.target.value as SupplementUnit)}
+                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs font-extrabold text-white focus:border-[#991B1B] focus:outline-none"
+                    >
+                      {SUPPLEMENT_UNITS.map((u) => (
+                        <option key={u} value={u} className="bg-[#141417]">
+                          {u}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Quick Timing Presets + Custom Timing Input */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    {SUPPLEMENT_TIMING_PRESETS.map((preset) => {
+                      const label = preset[language];
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setSuppTiming(label)}
+                          className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold border whitespace-nowrap transition-colors ${
+                            suppTiming === label
+                              ? 'bg-[#991B1B] text-white border-[#991B1B]'
+                              : 'bg-[#141417] text-[#D4D4D8] border-[#26262C] hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    value={suppTiming}
+                    onChange={(e) => setSuppTiming(e.target.value)}
+                    placeholder={t('supplementTimingPlaceholder')}
+                    className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white placeholder:text-zinc-600 text-start focus:border-[#991B1B] focus:outline-none"
+                  />
+                </div>
+
+                <input
+                  type="text"
+                  value={suppNotes}
+                  onChange={(e) => setSuppNotes(e.target.value)}
+                  placeholder={t('supplementNotesPlaceholder')}
+                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white placeholder:text-zinc-600 text-start focus:border-[#991B1B] focus:outline-none"
+                />
+
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="submit"
+                    disabled={savingSupplement || !suppName.trim()}
+                    className="flex-1 btn-primary py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    {savingSupplement ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                    {t('save')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSupplementForm(false);
+                      setSelectedCatalogSupp(null);
+                      setSuppSearch('');
+                      setSuppCategory('all');
+                      setSuppBrandFilter('all');
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-[#141417] border border-[#26262C] text-xs font-bold text-[#D4D4D8] hover:text-white"
+                  >
+                    {t('cancel')}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowSupplementForm(true)}
+                className="w-full py-2.5 px-3 rounded-xl border border-dashed border-[#991B1B]/70 hover:bg-[#991B1B]/15 text-xs font-extrabold text-[#FCA5A5] hover:text-white flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                {t('addSupplementBtn')}
+              </button>
+            ))}
         </div>
       )}
     </section>

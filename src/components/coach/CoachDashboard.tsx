@@ -41,6 +41,7 @@ import type {
   UserProfile,
 } from '../../types';
 import { formatLocalDateHeading, formatWaterLiters } from '../../utils/date';
+import { clampOnCommit, parseOptionalNumeric, sanitizeNumericDraft } from '../../utils/numericInput';
 import { WeeklyPlannerWidget } from '../planner/WeeklyPlannerWidget';
 
 type CoachSection = 'clients' | 'submissions' | 'staff';
@@ -67,9 +68,9 @@ export const CoachDashboard: React.FC = () => {
   const [detailLoading, setDetailLoading] = useState(false);
   const [clientLogsHistory, setClientLogsHistory] = useState<DailyLog[]>([]);
 
-  // Target editor form state
-  const [editCalories, setEditCalories] = useState(2000);
-  const [editWaterMl, setEditWaterMl] = useState(2000);
+  // Target editor form state (blank-first string drafts; clamped on blur/submit)
+  const [editCaloriesDraft, setEditCaloriesDraft] = useState('');
+  const [editWaterMlDraft, setEditWaterMlDraft] = useState('');
   const [savingTargets, setSavingTargets] = useState(false);
 
   // Busy IDs for pause / role toggles
@@ -120,8 +121,8 @@ export const CoachDashboard: React.FC = () => {
     async (clientId: string) => {
       setDetailLoading(true);
       const tRow = targetsMap[clientId] || defaultTargetsForClient(clientId);
-      setEditCalories(tRow.daily_calories);
-      setEditWaterMl(tRow.daily_water_ml);
+      setEditCaloriesDraft(tRow.daily_calories ? String(tRow.daily_calories) : '');
+      setEditWaterMlDraft(tRow.daily_water_ml ? String(tRow.daily_water_ml) : '');
       try {
         const history = await fetchClientDailyLogsHistory(clientId, 14);
         setClientLogsHistory(history);
@@ -171,13 +172,21 @@ export const CoachDashboard: React.FC = () => {
   const handleSaveTargets = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedClient || !user) return;
+    const finalCalories =
+      clampOnCommit(editCaloriesDraft, { min: 800, max: 8000, fallback: 2000, integer: true }) ??
+      2000;
+    const finalWaterMl =
+      clampOnCommit(editWaterMlDraft, { min: 500, max: 10000, fallback: 2000, integer: true }) ??
+      2000;
+    setEditCaloriesDraft(String(finalCalories));
+    setEditWaterMlDraft(String(finalWaterMl));
     setSavingTargets(true);
     try {
       const saved = await upsertClientTargets({
         clientId: selectedClient.id,
         coachId: user.id,
-        dailyCalories: editCalories,
-        dailyWaterMl: editWaterMl,
+        dailyCalories: finalCalories,
+        dailyWaterMl: finalWaterMl,
       });
       setTargetsMap((prev) => ({ ...prev, [selectedClient.id]: saved }));
       showToast(t('targetsSavedToast'));
@@ -209,6 +218,8 @@ export const CoachDashboard: React.FC = () => {
 
   const BackIcon = isRtl ? ArrowRight : ArrowLeft;
   const unreadSubsCount = submissions.filter((s) => (s.payload.status || 'new') === 'new').length;
+  const parsedEditCalories = parseOptionalNumeric(editCaloriesDraft);
+  const parsedEditWaterMl = parseOptionalNumeric(editWaterMlDraft);
 
   // ============================================================================
   // SELECTED CLIENT MANAGEMENT VIEW
@@ -288,22 +299,30 @@ export const CoachDashboard: React.FC = () => {
               {t('calorieTargetLabel')}
             </label>
             <input
-              type="number"
-              min={800}
-              max={8000}
-              step={50}
-              value={editCalories}
-              onChange={(e) => setEditCalories(Number(e.target.value) || 2000)}
-              className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-3.5 py-2.5 text-base font-extrabold text-white tabular-nums focus:border-[#991B1B] focus:outline-none"
+              type="text"
+              inputMode="numeric"
+              placeholder="2000"
+              value={editCaloriesDraft}
+              onChange={(e) => setEditCaloriesDraft(sanitizeNumericDraft(e.target.value, false))}
+              onBlur={() => {
+                if (!editCaloriesDraft.trim()) return;
+                const clamped = clampOnCommit(editCaloriesDraft, {
+                  min: 800,
+                  max: 8000,
+                  integer: true,
+                });
+                if (clamped !== undefined) setEditCaloriesDraft(String(clamped));
+              }}
+              className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-3.5 py-2.5 text-base font-extrabold text-white placeholder:text-zinc-600 tabular-nums focus:border-[#991B1B] focus:outline-none"
             />
             <div className="flex flex-wrap gap-1.5">
               {CALORIE_PRESETS.map((cal) => (
                 <button
                   key={cal}
                   type="button"
-                  onClick={() => setEditCalories(cal)}
+                  onClick={() => setEditCaloriesDraft(String(cal))}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border tabular-nums ${
-                    editCalories === cal
+                    parsedEditCalories === cal
                       ? 'bg-[#991B1B] text-white border-[#991B1B]'
                       : 'bg-[#09090B] text-[#D4D4D8] border-[#26262C]'
                   }`}
@@ -322,26 +341,34 @@ export const CoachDashboard: React.FC = () => {
                 {t('waterTargetLabel')}
               </label>
               <span className="text-xs font-extrabold text-sky-300 tabular-nums">
-                {formatWaterLiters(editWaterMl)} {t('liters')}
+                {formatWaterLiters(parsedEditWaterMl ?? 2000)} {t('liters')}
               </span>
             </div>
             <input
-              type="number"
-              min={500}
-              max={10000}
-              step={250}
-              value={editWaterMl}
-              onChange={(e) => setEditWaterMl(Number(e.target.value) || 2000)}
-              className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-3.5 py-2.5 text-base font-extrabold text-white tabular-nums focus:border-[#991B1B] focus:outline-none"
+              type="text"
+              inputMode="numeric"
+              placeholder="2000"
+              value={editWaterMlDraft}
+              onChange={(e) => setEditWaterMlDraft(sanitizeNumericDraft(e.target.value, false))}
+              onBlur={() => {
+                if (!editWaterMlDraft.trim()) return;
+                const clamped = clampOnCommit(editWaterMlDraft, {
+                  min: 500,
+                  max: 10000,
+                  integer: true,
+                });
+                if (clamped !== undefined) setEditWaterMlDraft(String(clamped));
+              }}
+              className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-3.5 py-2.5 text-base font-extrabold text-white placeholder:text-zinc-600 tabular-nums focus:border-[#991B1B] focus:outline-none"
             />
             <div className="flex flex-wrap gap-1.5">
               {WATER_PRESETS_ML.map((ml) => (
                 <button
                   key={ml}
                   type="button"
-                  onClick={() => setEditWaterMl(ml)}
+                  onClick={() => setEditWaterMlDraft(String(ml))}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border tabular-nums ${
-                    editWaterMl === ml
+                    parsedEditWaterMl === ml
                       ? 'bg-[#991B1B] text-white border-[#991B1B]'
                       : 'bg-[#09090B] text-[#D4D4D8] border-[#26262C]'
                   }`}

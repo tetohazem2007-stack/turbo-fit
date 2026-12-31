@@ -17,6 +17,7 @@ import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { EGYPTIAN_FOODS } from '../../data/egyptianFoods';
 import { formatLocalDateHeading, formatWaterLiters } from '../../utils/date';
+import { clampOnCommit, parseOptionalNumeric, sanitizeNumericDraft } from '../../utils/numericInput';
 import { WeeklyPlannerWidget } from '../planner/WeeklyPlannerWidget';
 
 export const TodayTracker: React.FC = () => {
@@ -38,7 +39,7 @@ export const TodayTracker: React.FC = () => {
   const [showFoodModal, setShowFoodModal] = useState(false);
   const [foodTab, setFoodTab] = useState<'list' | 'custom'>('list');
   const [foodSearch, setFoodSearch] = useState('');
-  const [selectedFoodGrams, setSelectedFoodGrams] = useState<Record<string, number>>({});
+  const [selectedFoodGramsDraft, setSelectedFoodGramsDraft] = useState<Record<string, string>>({});
   const [customName, setCustomName] = useState('');
   const [customCalories, setCustomCalories] = useState('');
 
@@ -66,7 +67,14 @@ export const TodayTracker: React.FC = () => {
   const handleLogFromList = async (foodId: string) => {
     const food = EGYPTIAN_FOODS.find((f) => f.id === foodId);
     if (!food) return;
-    const grams = selectedFoodGrams[foodId] || (food.category === 'fats' ? 15 : 100);
+    const defaultGrams = food.category === 'fats' ? 15 : 100;
+    const grams =
+      clampOnCommit(selectedFoodGramsDraft[foodId] ?? '', {
+        min: 5,
+        max: 1500,
+        fallback: defaultGrams,
+        integer: true,
+      }) ?? defaultGrams;
     const factor = grams / 100;
     const calories = Math.round(food.caloriesPer100g * factor);
     const protein = Math.round(food.proteinPer100g * factor * 10) / 10;
@@ -91,8 +99,8 @@ export const TodayTracker: React.FC = () => {
 
   const handleLogCustomFood = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cals = parseInt(customCalories, 10);
-    if (!customName.trim() || Number.isNaN(cals) || cals <= 0) return;
+    const cals = clampOnCommit(customCalories, { min: 1, max: 5000, integer: true });
+    if (!customName.trim() || !cals || cals <= 0) return;
 
     await addFoodLog({
       name: customName.trim(),
@@ -364,10 +372,13 @@ export const TodayTracker: React.FC = () => {
                   </div>
                   <div className="p-4 overflow-y-auto space-y-2 flex-1">
                     {filteredFoods.map((food) => {
-                      const grams =
-                        selectedFoodGrams[food.id] ?? (food.category === 'fats' ? 15 : 100);
-                      const cals = Math.round((food.caloriesPer100g * grams) / 100);
-                      const prot = Math.round(((food.proteinPer100g * grams) / 100) * 10) / 10;
+                      const defaultGrams = food.category === 'fats' ? 15 : 100;
+                      const draftVal = selectedFoodGramsDraft[food.id] ?? '';
+                      const parsedGrams = parseOptionalNumeric(draftVal);
+                      const effectiveGrams =
+                        parsedGrams !== undefined && parsedGrams > 0 ? parsedGrams : defaultGrams;
+                      const cals = Math.round((food.caloriesPer100g * effectiveGrams) / 100);
+                      const prot = Math.round(((food.proteinPer100g * effectiveGrams) / 100) * 10) / 10;
                       return (
                         <div
                           key={food.id}
@@ -383,18 +394,29 @@ export const TodayTracker: React.FC = () => {
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <input
-                              type="number"
-                              min={5}
-                              max={1000}
-                              step={10}
-                              value={grams}
+                              type="text"
+                              inputMode="numeric"
+                              placeholder={String(defaultGrams)}
+                              value={draftVal}
                               onChange={(e) =>
-                                setSelectedFoodGrams((prev) => ({
+                                setSelectedFoodGramsDraft((prev) => ({
                                   ...prev,
-                                  [food.id]: Math.max(5, Number(e.target.value) || 100),
+                                  [food.id]: sanitizeNumericDraft(e.target.value, false),
                                 }))
                               }
-                              className="w-16 rounded-lg bg-[#141417] border border-[#26262C] px-2 py-1.5 text-center text-xs font-bold text-white tabular-nums focus:border-[#991B1B] focus:outline-none"
+                              onBlur={() => {
+                                if (!draftVal.trim()) return;
+                                const clamped = clampOnCommit(draftVal, {
+                                  min: 5,
+                                  max: 1500,
+                                  integer: true,
+                                });
+                                setSelectedFoodGramsDraft((prev) => ({
+                                  ...prev,
+                                  [food.id]: clamped !== undefined ? String(clamped) : '',
+                                }));
+                              }}
+                              className="w-16 rounded-lg bg-[#141417] border border-[#26262C] px-2 py-1.5 text-center text-xs font-bold text-white placeholder:text-zinc-600 tabular-nums focus:border-[#991B1B] focus:outline-none"
                               aria-label={t('portionGrams')}
                             />
                             <span className="text-[10px] text-[#D4D4D8]">{t('grams')}</span>
@@ -423,7 +445,7 @@ export const TodayTracker: React.FC = () => {
                       value={customName}
                       onChange={(e) => setCustomName(e.target.value)}
                       placeholder={t('foodNamePlaceholder')}
-                      className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-3.5 py-2.5 text-sm text-white focus:border-[#991B1B] focus:outline-none"
+                      className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:border-[#991B1B] focus:outline-none"
                     />
                   </div>
                   <div>
@@ -431,15 +453,24 @@ export const TodayTracker: React.FC = () => {
                       {t('kcal')}
                     </label>
                     <input
-                      type="number"
+                      type="text"
                       required
-                      min={1}
-                      max={4000}
                       inputMode="numeric"
                       value={customCalories}
-                      onChange={(e) => setCustomCalories(e.target.value)}
+                      onChange={(e) =>
+                        setCustomCalories(sanitizeNumericDraft(e.target.value, false))
+                      }
+                      onBlur={() => {
+                        if (!customCalories.trim()) return;
+                        const clamped = clampOnCommit(customCalories, {
+                          min: 1,
+                          max: 5000,
+                          integer: true,
+                        });
+                        if (clamped !== undefined) setCustomCalories(String(clamped));
+                      }}
                       placeholder={t('caloriesPlaceholder')}
-                      className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-3.5 py-2.5 text-sm font-bold text-white tabular-nums focus:border-[#991B1B] focus:outline-none"
+                      className="w-full rounded-xl bg-[#09090B] border border-[#26262C] px-3.5 py-2.5 text-sm font-bold text-white placeholder:text-zinc-600 tabular-nums focus:border-[#991B1B] focus:outline-none"
                     />
                   </div>
                   <button type="submit" className="w-full btn-primary py-3 rounded-xl text-sm">
