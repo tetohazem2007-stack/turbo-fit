@@ -52,6 +52,8 @@ export type MuscleGroup =
   | 'glutes'
   | 'calves';
 
+export type EquipmentType = 'barbell' | 'dumbbell' | 'cable' | 'machine' | 'bodyweight';
+
 export interface ExerciseItem {
   id: string;
   name: LocalizedText;
@@ -59,6 +61,8 @@ export interface ExerciseItem {
   primaryMuscles: MuscleGroup[];
   secondaryMuscles: MuscleGroup[];
   equipment: LocalizedText;
+  equipmentType: EquipmentType;
+  isCompound?: boolean;
   defaultSets: number;
   defaultReps: string;
 }

@@ -16,7 +16,12 @@ import {
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
-import { EXERCISE_LIBRARY } from '../../data/exercises';
+import {
+  EQUIPMENT_TYPE_LABELS,
+  EXERCISE_CATEGORIES,
+  EXERCISE_LIBRARY,
+  findExerciseByName,
+} from '../../data/exercises';
 import {
   FOOD_PRESET_TABS,
   getPresetName,
@@ -26,6 +31,7 @@ import {
   type FoodPresetTab,
   type WeeklyFoodPreset,
 } from '../../data/weeklyFoodPresets';
+import { MUSCLE_LABELS } from '../../i18n/translations';
 import {
   addWeeklyPlanMeal,
   addWeeklyPlanTraining,
@@ -34,7 +40,16 @@ import {
   ensureWeeklyPlanDay,
   fetchWeeklyPlanForClient,
 } from '../../services/supabase';
-import type { WeeklyPlanDay, WeeklyPlanMeal, WeeklyPlanTraining } from '../../types';
+import type {
+  EquipmentType,
+  ExerciseCategory,
+  ExerciseItem,
+  WeeklyPlanDay,
+  WeeklyPlanMeal,
+  WeeklyPlanTraining,
+} from '../../types';
+import { EquipmentVisualCard } from '../workout/EquipmentVisualCard';
+import { MuscleAnatomySVG } from '../workout/MuscleAnatomySVG';
 
 interface WeeklyPlannerWidgetProps {
   clientId: string;
@@ -42,7 +57,10 @@ interface WeeklyPlannerWidgetProps {
   canEdit?: boolean;
 }
 
+type EquipmentFilterTab = 'all' | 'compound' | EquipmentType;
+
 const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
+const QUANTITY_OPTIONS = [0.5, 1, 1.5, 2, 3] as const;
 
 export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
   clientId,
@@ -77,9 +95,10 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
   const [mealDesc, setMealDesc] = useState('');
   const [mealCalories, setMealCalories] = useState('');
 
-  // Meals Food Preset Picker (Search + Category Tabs)
+  // Meals Food Preset Picker (Search + Category Tabs + Quantity Multiplier)
   const [foodSearch, setFoodSearch] = useState('');
   const [foodCategory, setFoodCategory] = useState<FoodPresetTab>('all');
+  const [foodQty, setFoodQty] = useState<number>(1);
   const [justAddedPresetId, setJustAddedPresetId] = useState<string | null>(null);
 
   const filteredFoodPresets = useMemo(() => {
@@ -92,12 +111,14 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
   const handleSelectFoodPreset = (item: WeeklyFoodPreset) => {
     const displayName = getPresetName(item, language);
     const displayServing = getPresetServing(item, language);
-    const entryLine = `${displayName} — ${displayServing} (${item.calories} ${t('kcal')})`;
+    const scaledCalories = Math.round(item.calories * foodQty);
+    const qtyPrefix = foodQty !== 1 ? `${foodQty}× ` : '';
+    const entryLine = `${qtyPrefix}${displayName} — ${displayServing} (${scaledCalories} ${t('kcal')})`;
     setMealDesc((prev) => (prev.trim() ? `${prev.trim()}\n${entryLine}` : entryLine));
     setMealCalories((prev) => {
       const parsed = parseInt(prev.trim(), 10);
       const base = !Number.isNaN(parsed) && parsed > 0 ? parsed : 0;
-      return String(base + item.calories);
+      return String(base + scaledCalories);
     });
     setJustAddedPresetId(item.id);
     window.setTimeout(() => {
@@ -105,11 +126,64 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
     }, 900);
   };
 
-  // Add Training form
+  // Add Training form + Expanded Exercise Picker
   const [showTrainingForm, setShowTrainingForm] = useState(false);
   const [exerciseName, setExerciseName] = useState('');
   const [setsReps, setSetsReps] = useState('3 × 10-12');
   const [exerciseNotes, setExerciseNotes] = useState('');
+  const [exerciseSearch, setExerciseSearch] = useState('');
+  const [exerciseEquipFilter, setExerciseEquipFilter] = useState<EquipmentFilterTab>('all');
+  const [exerciseCatFilter, setExerciseCatFilter] = useState<'all' | ExerciseCategory>('all');
+  const [selectedLibraryEx, setSelectedLibraryEx] = useState<ExerciseItem | null>(
+    EXERCISE_LIBRARY.find((e) => e.id === 'lateral_raise') || EXERCISE_LIBRARY[0]
+  );
+
+  const filteredExercises = useMemo(() => {
+    const q = exerciseSearch.trim().toLowerCase();
+    return EXERCISE_LIBRARY.filter((ex) => {
+      if (exerciseCatFilter !== 'all' && ex.category !== exerciseCatFilter) return false;
+      if (exerciseEquipFilter === 'compound' && !ex.isCompound) return false;
+      if (
+        exerciseEquipFilter !== 'all' &&
+        exerciseEquipFilter !== 'compound' &&
+        ex.equipmentType !== exerciseEquipFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        ex.name.en.toLowerCase().includes(q) ||
+        ex.name.ar.toLowerCase().includes(q) ||
+        ex.equipment.en.toLowerCase().includes(q) ||
+        ex.equipment.ar.toLowerCase().includes(q) ||
+        EQUIPMENT_TYPE_LABELS[ex.equipmentType].en.toLowerCase().includes(q) ||
+        EQUIPMENT_TYPE_LABELS[ex.equipmentType].ar.toLowerCase().includes(q) ||
+        ex.primaryMuscles.some(
+          (m) =>
+            MUSCLE_LABELS[m].en.toLowerCase().includes(q) ||
+            MUSCLE_LABELS[m].ar.toLowerCase().includes(q)
+        ) ||
+        ex.secondaryMuscles.some(
+          (m) =>
+            MUSCLE_LABELS[m].en.toLowerCase().includes(q) ||
+            MUSCLE_LABELS[m].ar.toLowerCase().includes(q)
+        )
+      );
+    });
+  }, [exerciseSearch, exerciseEquipFilter, exerciseCatFilter]);
+
+  const activePreviewExercise = useMemo(() => {
+    if (exerciseName.trim()) {
+      return findExerciseByName(exerciseName) ?? null;
+    }
+    return selectedLibraryEx;
+  }, [exerciseName, selectedLibraryEx]);
+
+  const handlePickLibraryExercise = (ex: ExerciseItem) => {
+    setSelectedLibraryEx(ex);
+    setExerciseName(ex.name[language]);
+    setSetsReps(`${ex.defaultSets} × ${ex.defaultReps}`);
+  };
 
   const loadPlan = useCallback(async () => {
     if (!clientId) return;
@@ -224,6 +298,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
       setMealCalories('');
       setFoodSearch('');
       setFoodCategory('all');
+      setFoodQty(1);
       setShowMealForm(false);
       showToast(t('mealAddedToast'));
     } catch (err) {
@@ -278,6 +353,9 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
       setExerciseName('');
       setSetsReps('3 × 10-12');
       setExerciseNotes('');
+      setExerciseSearch('');
+      setExerciseEquipFilter('all');
+      setExerciseCatFilter('all');
       setShowTrainingForm(false);
       showToast(t('trainingAddedToast'));
     } catch (err) {
@@ -300,8 +378,6 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
       setDeletingId(null);
     }
   };
-
-  const datalistId = `weekly-exercises-${clientId}`;
 
   return (
     <section className="card-surface rounded-2xl p-4 space-y-4">
@@ -517,15 +593,37 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                   </span>
                 </div>
 
-                {/* Bilingual Food Preset Picker: Search Bar + Horizontal Category Tabs */}
+                {/* Bilingual Food Preset Picker: Search Bar + Horizontal Category Tabs + Quantity */}
                 <div className="rounded-xl bg-[#141417] border border-[#26262C] p-2.5 space-y-2.5">
-                  <div>
-                    <p className="text-[11px] font-extrabold text-white">
-                      {t('foodPresetPickerTitle')}
-                    </p>
-                    <p className="text-[10px] text-[#D4D4D8] mt-0.5">
-                      {t('foodPresetPickerHint')}
-                    </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-extrabold text-white">
+                        {t('foodPresetPickerTitle')}
+                      </p>
+                      <p className="text-[10px] text-[#D4D4D8] mt-0.5">
+                        {t('foodPresetPickerHint')}
+                      </p>
+                    </div>
+                    {/* Quantity Multiplier Pills */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-[10px] font-bold text-zinc-400">
+                        {t('quantityLabel')}:
+                      </span>
+                      {QUANTITY_OPTIONS.map((qVal) => (
+                        <button
+                          key={qVal}
+                          type="button"
+                          onClick={() => setFoodQty(qVal)}
+                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold tabular-nums border transition-colors ${
+                            foodQty === qVal
+                              ? 'bg-[#991B1B] text-white border-[#991B1B]'
+                              : 'bg-[#09090B] text-[#D4D4D8] border-[#26262C] hover:text-white'
+                          }`}
+                        >
+                          ×{qVal}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   {/* Search Bar */}
@@ -601,6 +699,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                         const isJustAdded = justAddedPresetId === item.id;
                         const displayName = getPresetName(item, language);
                         const displayServing = getPresetServing(item, language);
+                        const scaledCalories = Math.round(item.calories * foodQty);
                         return (
                           <button
                             key={item.id}
@@ -614,6 +713,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                           >
                             <div className="min-w-0 flex-1">
                               <p className="text-[11px] font-bold text-white leading-snug truncate">
+                                {foodQty !== 1 ? `${foodQty}× ` : ''}
                                 {displayName}
                               </p>
                               <p className="text-[10px] text-[#D4D4D8] mt-0.5 truncate">
@@ -623,7 +723,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                             <div className="flex items-center gap-1.5 shrink-0">
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#141417] border border-[#26262C] text-[10px] font-extrabold text-white tabular-nums">
                                 <Flame className="w-2.5 h-2.5 text-[#DC2626]" />
-                                {item.calories} {t('kcal')}
+                                {scaledCalories} {t('kcal')}
                               </span>
                               <span
                                 className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-colors ${
@@ -710,7 +810,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
         </div>
       ) : (
         /* ==================== TRAINING TAB ==================== */
-        <div className="space-y-2.5">
+        <div className="space-y-3" dir={language === 'ar' ? 'rtl' : 'ltr'}>
           {isCurrentRestDay ? (
             <div className="rounded-xl bg-[#1C1214] border border-[#991B1B]/60 p-5 text-center space-y-2">
               <div className="w-10 h-10 rounded-2xl bg-[#991B1B]/30 border border-[#991B1B]/60 text-[#FCA5A5] flex items-center justify-center mx-auto">
@@ -731,79 +831,294 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                   {t('noTrainingsForDay')}
                 </p>
               ) : (
-                currentDayTrainings.map((item, idx) => (
-                  <div
-                    key={item.id}
-                    className="rounded-xl bg-[#09090B] border border-[#26262C] p-3.5 flex items-start justify-between gap-2.5"
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <span className="w-6 h-6 rounded-lg bg-[#991B1B] text-white text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
-                        {idx + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-white">{item.exercise_name}</p>
-                        <p className="text-[11px] font-bold text-[#FCA5A5] mt-0.5 tabular-nums">
-                          {item.sets_reps}
-                        </p>
-                        {item.notes && (
-                          <p className="text-[11px] text-[#D4D4D8] mt-1 leading-relaxed">
-                            {item.notes}
-                          </p>
+                currentDayTrainings.map((item, idx) => {
+                  const matchedEx = findExerciseByName(item.exercise_name);
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-xl bg-[#09090B] border border-[#26262C] p-3.5 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <span className="w-6 h-6 rounded-lg bg-[#991B1B] text-white text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                            {idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-white">
+                              {matchedEx ? matchedEx.name[language] : item.exercise_name}
+                            </p>
+                            <p className="text-[11px] font-bold text-[#FCA5A5] mt-0.5 tabular-nums">
+                              {item.sets_reps}
+                            </p>
+                            {item.notes && (
+                              <p className="text-[11px] text-[#D4D4D8] mt-1 leading-relaxed">
+                                {item.notes}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {isEditable && (
+                          <button
+                            type="button"
+                            disabled={deletingId === item.id}
+                            onClick={() => void handleDeleteTraining(item.id)}
+                            className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 shrink-0 disabled:opacity-40"
+                            aria-label={t('delete')}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
                       </div>
-                    </div>
 
-                    {isEditable && (
-                      <button
-                        type="button"
-                        disabled={deletingId === item.id}
-                        onClick={() => void handleDeleteTraining(item.id)}
-                        className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 shrink-0 disabled:opacity-40"
-                        aria-label={t('delete')}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))
+                      {/* 3D Machine / Equipment Visual Card */}
+                      <EquipmentVisualCard
+                        exercise={matchedEx}
+                        fallbackLabel={item.exercise_name}
+                        compact
+                      />
+
+                      {/* 3D Front/Back Anatomical Muscle Diagram */}
+                      <MuscleAnatomySVG
+                        primaryMuscles={matchedEx?.primaryMuscles ?? []}
+                        secondaryMuscles={matchedEx?.secondaryMuscles ?? []}
+                        compact
+                      />
+
+                      {!matchedEx && (
+                        <p className="text-[10px] text-zinc-400 text-center">
+                          {t('customMuscleFallbackNote')}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })
               )}
 
-              {/* Coach/Admin Add Exercise Controls */}
+              {/* Coach/Admin Add Exercise Controls with Expanded Exercise Picker */}
               {isEditable &&
                 (showTrainingForm ? (
                   <form
                     onSubmit={(e) => void handleAddTraining(e)}
-                    className="rounded-xl bg-[#09090B] border border-[#991B1B]/60 p-3.5 space-y-2.5"
+                    dir={language === 'ar' ? 'rtl' : 'ltr'}
+                    className="rounded-xl bg-[#09090B] border border-[#991B1B]/60 p-3.5 space-y-3"
                   >
-                    <p className="text-xs font-extrabold text-white">{t('addTrainingBtn')}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-extrabold text-white">{t('addTrainingBtn')}</p>
+                      <span className="text-[10px] font-bold text-[#D4D4D8] tabular-nums">
+                        {filteredExercises.length} {t('foodPresetItemsCount')}
+                      </span>
+                    </div>
+
+                    {/* Expanded Exercise Picker */}
+                    <div className="rounded-xl bg-[#141417] border border-[#26262C] p-2.5 space-y-2.5">
+                      <p className="text-[11px] font-extrabold text-white">
+                        {t('exercisePickerLabel')}
+                      </p>
+
+                      {/* Search Bar */}
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-zinc-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={exerciseSearch}
+                          onChange={(e) => setExerciseSearch(e.target.value)}
+                          placeholder={t('exercisePickerSearchPlaceholder')}
+                          className="w-full rounded-xl bg-[#09090B] border border-[#26262C] ps-9 pe-8 py-2 text-xs text-white placeholder:text-zinc-500 text-start focus:border-[#991B1B] focus:outline-none"
+                        />
+                        {exerciseSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setExerciseSearch('')}
+                            aria-label={t('clearFilters')}
+                            className="absolute top-1/2 -translate-y-1/2 end-2.5 p-0.5 rounded text-zinc-400 hover:text-white"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Equipment & Compound Filter Chips */}
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                        {(
+                          [
+                            { id: 'all', label: t('equipFilterAll') },
+                            { id: 'compound', label: t('equipFilterCompound') },
+                            { id: 'barbell', label: t('equipFilterBarbell') },
+                            { id: 'dumbbell', label: t('equipFilterDumbbell') },
+                            { id: 'cable', label: t('equipFilterCable') },
+                            { id: 'machine', label: t('equipFilterMachine') },
+                            { id: 'bodyweight', label: t('equipFilterBodyweight') },
+                          ] as const
+                        ).map((eqTab) => {
+                          const isActive = exerciseEquipFilter === eqTab.id;
+                          return (
+                            <button
+                              key={eqTab.id}
+                              type="button"
+                              onClick={() => setExerciseEquipFilter(eqTab.id)}
+                              className={`shrink-0 px-2.5 py-1 rounded-lg text-[10.5px] font-bold border whitespace-nowrap transition-colors ${
+                                isActive
+                                  ? 'bg-[#991B1B] text-white border-[#991B1B]'
+                                  : 'bg-[#09090B] text-[#D4D4D8] border-[#26262C] hover:border-[#991B1B]/60 hover:text-white'
+                              }`}
+                            >
+                              {eqTab.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Muscle Group Category Chips */}
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setExerciseCatFilter('all')}
+                          className={`shrink-0 px-2.5 py-1 rounded-lg text-[10.5px] font-bold border whitespace-nowrap transition-colors ${
+                            exerciseCatFilter === 'all'
+                              ? 'bg-[#1C1214] text-[#FCA5A5] border-[#991B1B]'
+                              : 'bg-[#09090B] text-zinc-400 border-[#26262C] hover:text-white'
+                          }`}
+                        >
+                          {t('allCategories')}
+                        </button>
+                        {EXERCISE_CATEGORIES.map((cat) => {
+                          const isActive = exerciseCatFilter === cat.id;
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => setExerciseCatFilter(cat.id)}
+                              className={`shrink-0 px-2.5 py-1 rounded-lg text-[10.5px] font-bold border whitespace-nowrap transition-colors ${
+                                isActive
+                                  ? 'bg-[#1C1214] text-[#FCA5A5] border-[#991B1B]'
+                                  : 'bg-[#09090B] text-zinc-400 border-[#26262C] hover:text-white'
+                              }`}
+                            >
+                              {cat[language]}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Live Visual Preview of Selected / Matched Exercise */}
+                      <div className="rounded-xl bg-[#09090B] border border-[#26262C] p-2.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-zinc-400">
+                            {t('selectedExercisePreview')}
+                          </span>
+                          <span className="text-[11px] font-extrabold text-white truncate">
+                            {activePreviewExercise
+                              ? activePreviewExercise.name[language]
+                              : exerciseName.trim() || t('customExerciseBadge')}
+                          </span>
+                        </div>
+
+                        <EquipmentVisualCard
+                          exercise={activePreviewExercise}
+                          fallbackLabel={exerciseName.trim() || undefined}
+                          compact
+                        />
+
+                        <MuscleAnatomySVG
+                          primaryMuscles={activePreviewExercise?.primaryMuscles ?? []}
+                          secondaryMuscles={activePreviewExercise?.secondaryMuscles ?? []}
+                          compact
+                        />
+                      </div>
+
+                      {/* Scrollable Exercise Library List */}
+                      <div className="max-h-52 overflow-y-auto space-y-1.5 pe-0.5">
+                        {filteredExercises.length === 0 ? (
+                          <div className="rounded-xl bg-[#09090B] border border-[#26262C] p-3 text-center space-y-1.5">
+                            <p className="text-[11px] text-zinc-400">{t('noMatchingExercises')}</p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExerciseSearch('');
+                                setExerciseEquipFilter('all');
+                                setExerciseCatFilter('all');
+                              }}
+                              className="text-[11px] font-bold text-[#FCA5A5] hover:text-white underline"
+                            >
+                              {t('clearFilters')}
+                            </button>
+                          </div>
+                        ) : (
+                          filteredExercises.map((ex) => {
+                            const isSelected = activePreviewExercise?.id === ex.id;
+                            return (
+                              <button
+                                key={ex.id}
+                                type="button"
+                                onClick={() => handlePickLibraryExercise(ex)}
+                                className={`w-full rounded-xl border px-2.5 py-2 flex items-start justify-between gap-2 text-start transition-colors ${
+                                  isSelected
+                                    ? 'bg-[#1C1214] border-[#991B1B]'
+                                    : 'bg-[#09090B] border-[#26262C] hover:border-[#991B1B]/70'
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="text-[11px] font-extrabold text-white leading-snug">
+                                      {ex.name[language]}
+                                    </p>
+                                    <span className="px-1.5 py-0.5 rounded bg-[#141417] border border-[#26262C] text-[9.5px] font-bold text-[#D4D4D8]">
+                                      {EQUIPMENT_TYPE_LABELS[ex.equipmentType][language]}
+                                    </span>
+                                    {ex.isCompound && (
+                                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[9.5px] font-bold text-amber-300">
+                                        {t('compoundBadge')}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[10px] text-[#FCA5A5] truncate">
+                                    {ex.primaryMuscles
+                                      .map((m) => MUSCLE_LABELS[m][language])
+                                      .join(' • ')}
+                                    {ex.secondaryMuscles.length > 0 && (
+                                      <span className="text-amber-300/90">
+                                        {' · '}
+                                        {ex.secondaryMuscles
+                                          .map((m) => MUSCLE_LABELS[m][language])
+                                          .join(' • ')}
+                                      </span>
+                                    )}
+                                  </p>
+                                </div>
+
+                                <span className="text-[10px] font-extrabold text-[#FCA5A5] shrink-0 tabular-nums mt-0.5">
+                                  {ex.defaultSets}×{ex.defaultReps}
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+
                     <input
                       type="text"
                       required
-                      list={datalistId}
                       value={exerciseName}
                       onChange={(e) => setExerciseName(e.target.value)}
                       placeholder={t('exerciseNamePlaceholder')}
-                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white focus:border-[#991B1B] focus:outline-none"
+                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white text-start focus:border-[#991B1B] focus:outline-none"
                     />
-                    <datalist id={datalistId}>
-                      {EXERCISE_LIBRARY.map((ex) => (
-                        <option key={ex.id} value={ex.name[language]} />
-                      ))}
-                    </datalist>
                     <input
                       type="text"
                       required
                       value={setsReps}
                       onChange={(e) => setSetsReps(e.target.value)}
                       placeholder={t('setsRepsPlaceholder')}
-                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white focus:border-[#991B1B] focus:outline-none"
+                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white text-start focus:border-[#991B1B] focus:outline-none"
                     />
                     <input
                       type="text"
                       value={exerciseNotes}
                       onChange={(e) => setExerciseNotes(e.target.value)}
                       placeholder={t('trainingNotesPlaceholder')}
-                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white focus:border-[#991B1B] focus:outline-none"
+                      className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white text-start focus:border-[#991B1B] focus:outline-none"
                     />
                     <div className="flex items-center gap-2 pt-0.5">
                       <button
@@ -820,7 +1135,12 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setShowTrainingForm(false)}
+                        onClick={() => {
+                          setShowTrainingForm(false);
+                          setExerciseSearch('');
+                          setExerciseEquipFilter('all');
+                          setExerciseCatFilter('all');
+                        }}
                         className="px-3.5 py-2 rounded-xl bg-[#141417] border border-[#26262C] text-xs font-bold text-[#D4D4D8] hover:text-white"
                       >
                         {t('cancel')}
@@ -830,7 +1150,13 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setShowTrainingForm(true)}
+                    onClick={() => {
+                      setShowTrainingForm(true);
+                      if (!exerciseName && selectedLibraryEx) {
+                        setExerciseName(selectedLibraryEx.name[language]);
+                        setSetsReps(`${selectedLibraryEx.defaultSets} × ${selectedLibraryEx.defaultReps}`);
+                      }
+                    }}
                     className="w-full py-2.5 px-3 rounded-xl border border-dashed border-[#991B1B]/70 hover:bg-[#991B1B]/15 text-xs font-extrabold text-[#FCA5A5] hover:text-white flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Plus className="w-4 h-4" />

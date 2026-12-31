@@ -1,9 +1,9 @@
-import type { ExerciseCategory, ExerciseItem } from '../types';
+import type { EquipmentType, ExerciseCategory, ExerciseItem } from '../types';
 
 export const EXERCISE_CATEGORIES: { id: ExerciseCategory; ar: string; en: string }[] = [
   { id: 'chest', ar: 'الصدر', en: 'Chest' },
   { id: 'back', ar: 'الظهر', en: 'Back' },
-  { id: 'shoulders', ar: 'الأكتاف', en: 'Shoulders' },
+  { id: 'shoulders', ar: 'العضلات الدالية', en: 'Deltoids' },
   { id: 'biceps', ar: 'البايسبس', en: 'Biceps' },
   { id: 'triceps', ar: 'الترايسبس', en: 'Triceps' },
   { id: 'forearms', ar: 'الساعد', en: 'Forearms' },
@@ -14,19 +14,43 @@ export const EXERCISE_CATEGORIES: { id: ExerciseCategory; ar: string; en: string
   { id: 'abs', ar: 'البطن والكور', en: 'Abs / Core' },
 ];
 
+export const EQUIPMENT_TYPE_LABELS: Record<EquipmentType, { ar: string; en: string }> = {
+  barbell: { ar: 'بار', en: 'Barbell' },
+  dumbbell: { ar: 'دمبل', en: 'Dumbbell' },
+  cable: { ar: 'كابل', en: 'Cable' },
+  machine: { ar: 'جهاز', en: 'Machine' },
+  bodyweight: { ar: 'وزن الجسم', en: 'Bodyweight' },
+};
+
 /**
- * Complete Categorized Exercise Library (37 exercises across all 11 muscle groups).
+ * Expanded Categorized Exercise Library (56 exercises across Compound, Barbell, Dumbbell,
+ * Cable, Machine, and Bodyweight movements).
+ * Uses exact deltoid segments (front_delts / side_delts / rear_delts) — never generic "shoulders".
  * Default sets = 3 per exercise. No video links or embedded players.
  */
 export const EXERCISE_LIBRARY: ExerciseItem[] = [
-  // CHEST
+  // ==================== CHEST (8) ====================
   {
     id: 'bench_press',
     name: { ar: 'بنش بريس بار (صدر مستوي)', en: 'Barbell Bench Press' },
     category: 'chest',
     primaryMuscles: ['chest'],
     secondaryMuscles: ['front_delts', 'triceps'],
-    equipment: { ar: 'بار وبنش', en: 'Barbell & Bench' },
+    equipment: { ar: 'بار أوليمبي وبنش مستوي', en: 'Barbell & Flat Bench' },
+    equipmentType: 'barbell',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '8-10',
+  },
+  {
+    id: 'incline_barbell_press',
+    name: { ar: 'ضغط صدر عالي بالبار', en: 'Incline Barbell Bench Press' },
+    category: 'chest',
+    primaryMuscles: ['chest', 'front_delts'],
+    secondaryMuscles: ['triceps'],
+    equipment: { ar: 'بار أوليمبي وبنش مائل', en: 'Barbell & Incline Bench' },
+    equipmentType: 'barbell',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '8-10',
   },
@@ -37,8 +61,45 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     primaryMuscles: ['chest'],
     secondaryMuscles: ['front_delts', 'triceps'],
     equipment: { ar: 'دمبل وبنش مائل', en: 'Dumbbells & Incline Bench' },
+    equipmentType: 'dumbbell',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '10-12',
+  },
+  {
+    id: 'flat_db_press',
+    name: { ar: 'ضغط صدر مستوي بالدمبل', en: 'Flat Dumbbell Bench Press' },
+    category: 'chest',
+    primaryMuscles: ['chest'],
+    secondaryMuscles: ['front_delts', 'triceps'],
+    equipment: { ar: 'دمبل وبنش مستوي', en: 'Dumbbells & Flat Bench' },
+    equipmentType: 'dumbbell',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '10-12',
+  },
+  {
+    id: 'machine_chest_press',
+    name: { ar: 'ضغط صدر على الجهاز (شيست بريس)', en: 'Machine Chest Press' },
+    category: 'chest',
+    primaryMuscles: ['chest'],
+    secondaryMuscles: ['front_delts', 'triceps'],
+    equipment: { ar: 'جهاز ضغط الصدر', en: 'Chest Press Machine' },
+    equipmentType: 'machine',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '10-12',
+  },
+  {
+    id: 'pec_deck_fly',
+    name: { ar: 'فراشة صدر على الجهاز (بيك ديك)', en: 'Pec Deck Machine Fly' },
+    category: 'chest',
+    primaryMuscles: ['chest'],
+    secondaryMuscles: ['front_delts'],
+    equipment: { ar: 'جهاز الفراشة (بيك ديك)', en: 'Pec Deck Machine' },
+    equipmentType: 'machine',
+    defaultSets: 3,
+    defaultReps: '12-15',
   },
   {
     id: 'cable_fly',
@@ -46,7 +107,8 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'chest',
     primaryMuscles: ['chest'],
     secondaryMuscles: ['front_delts'],
-    equipment: { ar: 'جهاز الكابل', en: 'Cable Machine' },
+    equipment: { ar: 'جهاز الكابل المزدوج', en: 'Dual Cable Crossover' },
+    equipmentType: 'cable',
     defaultSets: 3,
     defaultReps: '12-15',
   },
@@ -56,19 +118,59 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'chest',
     primaryMuscles: ['chest'],
     secondaryMuscles: ['triceps', 'front_delts'],
-    equipment: { ar: 'جهاز المتوازي', en: 'Dip Bars' },
+    equipment: { ar: 'جهاز المتوازي (وزن الجسم)', en: 'Dip Bars (Bodyweight)' },
+    equipmentType: 'bodyweight',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '8-12',
   },
+  {
+    id: 'push_ups',
+    name: { ar: 'تمرين الضغط (بوش أب)', en: 'Standard Push-Ups' },
+    category: 'chest',
+    primaryMuscles: ['chest'],
+    secondaryMuscles: ['front_delts', 'triceps', 'abs'],
+    equipment: { ar: 'وزن الجسم', en: 'Bodyweight' },
+    equipmentType: 'bodyweight',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '12-20',
+  },
 
-  // BACK
+  // ==================== BACK (9) ====================
+  {
+    id: 'conventional_deadlift',
+    name: { ar: 'ديدليفت تقليدي بالبار', en: 'Conventional Barbell Deadlift' },
+    category: 'back',
+    primaryMuscles: ['lower_back', 'glutes', 'hamstrings'],
+    secondaryMuscles: ['lats', 'upper_back', 'traps', 'forearms'],
+    equipment: { ar: 'بار أوليمبي وأوزان', en: 'Olympic Barbell' },
+    equipmentType: 'barbell',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '5-8',
+  },
+  {
+    id: 'pull_ups',
+    name: { ar: 'عقلة بقبضة واسعة (بول أب)', en: 'Wide-Grip Pull-Ups' },
+    category: 'back',
+    primaryMuscles: ['lats'],
+    secondaryMuscles: ['upper_back', 'biceps', 'rear_delts', 'forearms'],
+    equipment: { ar: 'بار العقلة (وزن الجسم)', en: 'Pull-Up Bar (Bodyweight)' },
+    equipmentType: 'bodyweight',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '6-10',
+  },
   {
     id: 'lat_pulldown',
     name: { ar: 'سحب عالي واسع (لات بول داون)', en: 'Wide-Grip Lat Pulldown' },
     category: 'back',
     primaryMuscles: ['lats'],
     secondaryMuscles: ['upper_back', 'biceps', 'rear_delts'],
-    equipment: { ar: 'جهاز السحب العالي', en: 'Lat Pulldown' },
+    equipment: { ar: 'جهاز السحب العالي بالكابل', en: 'Lat Pulldown Cable' },
+    equipmentType: 'cable',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '10-12',
   },
@@ -79,6 +181,8 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     primaryMuscles: ['upper_back', 'lats'],
     secondaryMuscles: ['rear_delts', 'biceps', 'lower_back'],
     equipment: { ar: 'بار أوليمبي', en: 'Barbell' },
+    equipmentType: 'barbell',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '8-10',
   },
@@ -88,7 +192,21 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'back',
     primaryMuscles: ['upper_back', 'lats'],
     secondaryMuscles: ['biceps', 'rear_delts'],
-    equipment: { ar: 'جهاز الكابل الأرضي', en: 'Cable Machine' },
+    equipment: { ar: 'جهاز الكابل الأرضي', en: 'Seated Row Cable' },
+    equipmentType: 'cable',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '10-12',
+  },
+  {
+    id: 'chest_supported_row_machine',
+    name: { ar: 'تجديف صدر مدعوم على الجهاز', en: 'Chest-Supported Machine Row' },
+    category: 'back',
+    primaryMuscles: ['upper_back', 'lats'],
+    secondaryMuscles: ['rear_delts', 'biceps'],
+    equipment: { ar: 'جهاز التجديف (تشيست سابورتد)', en: 'Row Machine' },
+    equipmentType: 'machine',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '10-12',
   },
@@ -98,9 +216,22 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'back',
     primaryMuscles: ['lats', 'upper_back'],
     secondaryMuscles: ['biceps', 'rear_delts'],
-    equipment: { ar: 'دمبل وبنش', en: 'Dumbbell & Bench' },
+    equipment: { ar: 'دمبل وبنش مستوي', en: 'Dumbbell & Bench' },
+    equipmentType: 'dumbbell',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '10-12',
+  },
+  {
+    id: 'straight_arm_pulldown',
+    name: { ar: 'سحب كابل بذراع مستقيمة لللاتس', en: 'Straight-Arm Cable Pulldown' },
+    category: 'back',
+    primaryMuscles: ['lats'],
+    secondaryMuscles: ['rear_delts', 'triceps', 'abs'],
+    equipment: { ar: 'كابل عالي وبار مستقيم', en: 'High Cable & Bar' },
+    equipmentType: 'cable',
+    defaultSets: 3,
+    defaultReps: '12-15',
   },
   {
     id: 'back_extension',
@@ -109,30 +240,80 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     primaryMuscles: ['lower_back'],
     secondaryMuscles: ['glutes', 'hamstrings'],
     equipment: { ar: 'جهاز القطنية', en: 'Hyperextension Bench' },
+    equipmentType: 'bodyweight',
     defaultSets: 3,
     defaultReps: '12-15',
   },
 
-  // SHOULDERS
+  // ==================== DELTOIDS (ANTERIOR / LATERAL / POSTERIOR) (9) ====================
+  {
+    id: 'overhead_press',
+    name: { ar: 'ضغط علوي بالبار (أوفرهيد بريس)', en: 'Barbell Overhead Press' },
+    category: 'shoulders',
+    primaryMuscles: ['front_delts', 'side_delts'],
+    secondaryMuscles: ['triceps', 'traps', 'abs'],
+    equipment: { ar: 'بار أوليمبي', en: 'Barbell' },
+    equipmentType: 'barbell',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '8-10',
+  },
+  {
+    id: 'seated_db_overhead_press',
+    name: { ar: 'ضغط جالس بالدمبل للدالية الأمامية', en: 'Seated Dumbbell Overhead Press' },
+    category: 'shoulders',
+    primaryMuscles: ['front_delts', 'side_delts'],
+    secondaryMuscles: ['triceps', 'traps'],
+    equipment: { ar: 'دمبل وبنش قائم', en: 'Dumbbells & Upright Bench' },
+    equipmentType: 'dumbbell',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '10-12',
+  },
+  {
+    id: 'machine_overhead_press',
+    name: { ar: 'ضغط علوي على الجهاز للدالية', en: 'Machine Overhead Press' },
+    category: 'shoulders',
+    primaryMuscles: ['front_delts', 'side_delts'],
+    secondaryMuscles: ['triceps', 'traps'],
+    equipment: { ar: 'جهاز الضغط العلوي', en: 'Overhead Press Machine' },
+    equipmentType: 'machine',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '10-12',
+  },
   {
     id: 'lateral_raise',
     name: { ar: 'رفرفة جانبية بالدمبل', en: 'Dumbbell Lateral Raises' },
     category: 'shoulders',
     primaryMuscles: ['side_delts'],
-    secondaryMuscles: ['traps'],
+    secondaryMuscles: ['traps', 'front_delts'],
     equipment: { ar: 'دمبل', en: 'Dumbbells' },
+    equipmentType: 'dumbbell',
     defaultSets: 3,
     defaultReps: '12-15',
   },
   {
-    id: 'overhead_press',
-    name: { ar: 'ضغط كتف أمامي بالبار / الدمبل', en: 'Overhead Shoulder Press' },
+    id: 'cable_lateral_raise',
+    name: { ar: 'رفرفة جانبية بالكابل الفردي', en: 'Single-Arm Cable Lateral Raise' },
     category: 'shoulders',
-    primaryMuscles: ['front_delts', 'side_delts'],
-    secondaryMuscles: ['triceps', 'traps'],
-    equipment: { ar: 'بار أو دمبل', en: 'Barbell / Dumbbells' },
+    primaryMuscles: ['side_delts'],
+    secondaryMuscles: ['traps'],
+    equipment: { ar: 'جهاز الكابل ومقبض فردي', en: 'Low Cable & Handle' },
+    equipmentType: 'cable',
     defaultSets: 3,
-    defaultReps: '8-10',
+    defaultReps: '12-15',
+  },
+  {
+    id: 'db_front_raise',
+    name: { ar: 'رفرفة أمامية بالدمبل', en: 'Dumbbell Front Raises' },
+    category: 'shoulders',
+    primaryMuscles: ['front_delts'],
+    secondaryMuscles: ['side_delts', 'chest'],
+    equipment: { ar: 'دمبل', en: 'Dumbbells' },
+    equipmentType: 'dumbbell',
+    defaultSets: 3,
+    defaultReps: '12-15',
   },
   {
     id: 'face_pull',
@@ -140,17 +321,19 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'shoulders',
     primaryMuscles: ['rear_delts'],
     secondaryMuscles: ['upper_back', 'traps'],
-    equipment: { ar: 'كابل وحبل', en: 'Cable & Rope' },
+    equipment: { ar: 'كابل عالي وحبل', en: 'Cable & Rope' },
+    equipmentType: 'cable',
     defaultSets: 3,
     defaultReps: '15-20',
   },
   {
     id: 'rear_delt_fly',
-    name: { ar: 'فراشة خلفي للكتف الخلفي', en: 'Reverse Pec Deck (Rear Delt Fly)' },
+    name: { ar: 'فراشة خلفي للدالية الخلفية', en: 'Reverse Pec Deck (Rear Delt Fly)' },
     category: 'shoulders',
     primaryMuscles: ['rear_delts'],
-    secondaryMuscles: ['upper_back'],
-    equipment: { ar: 'جهاز الفراشة', en: 'Pec Deck Machine' },
+    secondaryMuscles: ['upper_back', 'traps'],
+    equipment: { ar: 'جهاز الفراشة العكسي', en: 'Reverse Pec Deck Machine' },
+    equipmentType: 'machine',
     defaultSets: 3,
     defaultReps: '12-15',
   },
@@ -159,13 +342,14 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     name: { ar: 'ترابيس بالدمبل (شراجز)', en: 'Dumbbell Shrugs' },
     category: 'shoulders',
     primaryMuscles: ['traps'],
-    secondaryMuscles: ['forearms'],
+    secondaryMuscles: ['forearms', 'rear_delts'],
     equipment: { ar: 'دمبل', en: 'Dumbbells' },
+    equipmentType: 'dumbbell',
     defaultSets: 3,
     defaultReps: '12-15',
   },
 
-  // BICEPS
+  // ==================== BICEPS (5) ====================
   {
     id: 'bicep_curl',
     name: { ar: 'تبادل بايسبس بالدمبل', en: 'Dumbbell Bicep Curls' },
@@ -173,6 +357,7 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     primaryMuscles: ['biceps'],
     secondaryMuscles: ['forearms'],
     equipment: { ar: 'دمبل', en: 'Dumbbells' },
+    equipmentType: 'dumbbell',
     defaultSets: 3,
     defaultReps: '10-12',
   },
@@ -183,6 +368,7 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     primaryMuscles: ['biceps'],
     secondaryMuscles: ['forearms'],
     equipment: { ar: 'بار زجزاج أو مستقيم', en: 'EZ-Bar / Barbell' },
+    equipmentType: 'barbell',
     defaultSets: 3,
     defaultReps: '10-12',
   },
@@ -193,38 +379,53 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     primaryMuscles: ['biceps', 'forearms'],
     secondaryMuscles: [],
     equipment: { ar: 'دمبل', en: 'Dumbbells' },
+    equipmentType: 'dumbbell',
     defaultSets: 3,
     defaultReps: '10-12',
   },
   {
-    id: 'preacher_curl',
-    name: { ar: 'بايسبس ارتكاز (بريتشر كيرل)', en: 'Preacher Curl' },
+    id: 'cable_bicep_curl',
+    name: { ar: 'بايسبس بالكابل السفلي', en: 'Low Cable Bicep Curl' },
     category: 'biceps',
     primaryMuscles: ['biceps'],
     secondaryMuscles: ['forearms'],
-    equipment: { ar: 'جهاز الارتكاز', en: 'Preacher Bench' },
+    equipment: { ar: 'جهاز الكابل السفلي', en: 'Low Cable & Straight Bar' },
+    equipmentType: 'cable',
+    defaultSets: 3,
+    defaultReps: '12-15',
+  },
+  {
+    id: 'preacher_curl',
+    name: { ar: 'بايسبس ارتكاز على الجهاز (بريتشر)', en: 'Machine Preacher Curl' },
+    category: 'biceps',
+    primaryMuscles: ['biceps'],
+    secondaryMuscles: ['forearms'],
+    equipment: { ar: 'جهاز البريتشر كيرل', en: 'Preacher Curl Machine' },
+    equipmentType: 'machine',
     defaultSets: 3,
     defaultReps: '10-12',
   },
 
-  // TRICEPS
+  // ==================== TRICEPS (5) ====================
   {
     id: 'tricep_pushdown',
     name: { ar: 'دفع ترايسبس بالحبل على الكابل', en: 'Tricep Rope Pushdown' },
     category: 'triceps',
     primaryMuscles: ['triceps'],
     secondaryMuscles: ['forearms'],
-    equipment: { ar: 'كابل وحبل', en: 'Cable & Rope' },
+    equipment: { ar: 'كابل عالي وحبل', en: 'High Cable & Rope' },
+    equipmentType: 'cable',
     defaultSets: 3,
     defaultReps: '12-15',
   },
   {
     id: 'overhead_tricep_ext',
-    name: { ar: 'تمديد ترايسبس خلف الرأس', en: 'Overhead Tricep Extension' },
+    name: { ar: 'تمديد ترايسبس خلف الرأس بالكابل', en: 'Overhead Cable Tricep Extension' },
     category: 'triceps',
     primaryMuscles: ['triceps'],
     secondaryMuscles: [],
-    equipment: { ar: 'كابل أو دمبل', en: 'Cable / Dumbbell' },
+    equipment: { ar: 'كابل وحبل', en: 'Cable & Rope' },
+    equipmentType: 'cable',
     defaultSets: 3,
     defaultReps: '10-12',
   },
@@ -234,19 +435,45 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'triceps',
     primaryMuscles: ['triceps'],
     secondaryMuscles: ['forearms'],
-    equipment: { ar: 'بار زجزاج وبنش', en: 'EZ-Bar & Bench' },
+    equipment: { ar: 'بار زجزاج وبنش مستوي', en: 'EZ-Bar & Flat Bench' },
+    equipmentType: 'barbell',
+    defaultSets: 3,
+    defaultReps: '10-12',
+  },
+  {
+    id: 'close_grip_bench',
+    name: { ar: 'بنش بريس بقبضة ضيقة للترايسبس', en: 'Close-Grip Barbell Bench Press' },
+    category: 'triceps',
+    primaryMuscles: ['triceps'],
+    secondaryMuscles: ['chest', 'front_delts'],
+    equipment: { ar: 'بار أوليمبي وبنش مستوي', en: 'Barbell & Flat Bench' },
+    equipmentType: 'barbell',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '8-10',
+  },
+  {
+    id: 'machine_tricep_dip',
+    name: { ar: 'جهاز دفع الترايسبس (ديبس ماشين)', en: 'Seated Tricep Dip Machine' },
+    category: 'triceps',
+    primaryMuscles: ['triceps'],
+    secondaryMuscles: ['chest', 'front_delts'],
+    equipment: { ar: 'جهاز الترايسبس ديبس', en: 'Tricep Dip Machine' },
+    equipmentType: 'machine',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '10-12',
   },
 
-  // FOREARMS
+  // ==================== FOREARMS (2) ====================
   {
     id: 'wrist_curl',
     name: { ar: 'سواعد داخلي بالدمبل', en: 'Seated Dumbbell Wrist Curls' },
     category: 'forearms',
     primaryMuscles: ['forearms'],
     secondaryMuscles: [],
-    equipment: { ar: 'دمبل', en: 'Dumbbells' },
+    equipment: { ar: 'دمبل وبنش', en: 'Dumbbells & Bench' },
+    equipmentType: 'dumbbell',
     defaultSets: 3,
     defaultReps: '15-20',
   },
@@ -256,19 +483,34 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'forearms',
     primaryMuscles: ['forearms'],
     secondaryMuscles: ['biceps'],
-    equipment: { ar: 'بار', en: 'Barbell / EZ-Bar' },
+    equipment: { ar: 'بار زجزاج / مستقيم', en: 'Barbell / EZ-Bar' },
+    equipmentType: 'barbell',
     defaultSets: 3,
     defaultReps: '12-15',
   },
 
-  // QUADS
+  // ==================== QUADS (6) ====================
   {
     id: 'barbell_squat',
     name: { ar: 'سكوات خلفي بالبار', en: 'Barbell Back Squat' },
     category: 'quads',
     primaryMuscles: ['quads', 'glutes'],
     secondaryMuscles: ['hamstrings', 'lower_back', 'abs'],
-    equipment: { ar: 'بار وراك سكوات', en: 'Barbell & Rack' },
+    equipment: { ar: 'بار أوليمبي وراك سكوات', en: 'Barbell & Squat Rack' },
+    equipmentType: 'barbell',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '8-10',
+  },
+  {
+    id: 'front_squat',
+    name: { ar: 'سكوات أمامي بالبار', en: 'Barbell Front Squat' },
+    category: 'quads',
+    primaryMuscles: ['quads'],
+    secondaryMuscles: ['glutes', 'abs', 'upper_back'],
+    equipment: { ar: 'بار أوليمبي وراك سكوات', en: 'Barbell & Squat Rack' },
+    equipmentType: 'barbell',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '8-10',
   },
@@ -278,7 +520,21 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'quads',
     primaryMuscles: ['quads'],
     secondaryMuscles: ['glutes', 'hamstrings'],
-    equipment: { ar: 'جهاز الليج بريس', en: 'Leg Press Machine' },
+    equipment: { ar: 'جهاز الليج بريس 45°', en: '45° Leg Press Machine' },
+    equipmentType: 'machine',
+    isCompound: true,
+    defaultSets: 3,
+    defaultReps: '10-12',
+  },
+  {
+    id: 'hack_squat_machine',
+    name: { ar: 'هاك سكوات على الجهاز', en: 'Machine Hack Squat' },
+    category: 'quads',
+    primaryMuscles: ['quads'],
+    secondaryMuscles: ['glutes', 'hamstrings'],
+    equipment: { ar: 'جهاز الهاك سكوات', en: 'Hack Squat Machine' },
+    equipmentType: 'machine',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '10-12',
   },
@@ -288,29 +544,34 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'quads',
     primaryMuscles: ['quads'],
     secondaryMuscles: [],
-    equipment: { ar: 'جهاز الأماميات', en: 'Leg Extension Machine' },
+    equipment: { ar: 'جهاز الأماميات (ليج إكستنشن)', en: 'Leg Extension Machine' },
+    equipmentType: 'machine',
     defaultSets: 3,
     defaultReps: '12-15',
   },
   {
     id: 'bulgarian_split_squat',
-    name: { ar: 'سكوات بلغاري فردي', en: 'Bulgarian Split Squat' },
+    name: { ar: 'سكوات بلغاري فردي بالدمبل', en: 'Bulgarian Split Squat' },
     category: 'quads',
     primaryMuscles: ['quads', 'glutes'],
     secondaryMuscles: ['hamstrings', 'abs'],
     equipment: { ar: 'دمبل وبنش', en: 'Dumbbells & Bench' },
+    equipmentType: 'dumbbell',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '10 / leg',
   },
 
-  // HAMSTRINGS
+  // ==================== HAMSTRINGS (4) ====================
   {
     id: 'romanian_deadlift',
     name: { ar: 'ديدليفت روماني (خلفيات)', en: 'Romanian Deadlift (RDL)' },
     category: 'hamstrings',
     primaryMuscles: ['hamstrings', 'glutes'],
     secondaryMuscles: ['lower_back', 'forearms'],
-    equipment: { ar: 'بار أو دمبل', en: 'Barbell / Dumbbells' },
+    equipment: { ar: 'بار أوليمبي', en: 'Barbell' },
+    equipmentType: 'barbell',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '8-10',
   },
@@ -320,7 +581,8 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'hamstrings',
     primaryMuscles: ['hamstrings'],
     secondaryMuscles: ['calves'],
-    equipment: { ar: 'جهاز الخلفيات الجالس', en: 'Leg Curl Machine' },
+    equipment: { ar: 'جهاز الخلفيات الجالس', en: 'Seated Leg Curl Machine' },
+    equipmentType: 'machine',
     defaultSets: 3,
     defaultReps: '12-15',
   },
@@ -330,19 +592,34 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'hamstrings',
     primaryMuscles: ['hamstrings'],
     secondaryMuscles: ['calves'],
-    equipment: { ar: 'جهاز الخلفيات النائم', en: 'Lying Curl Machine' },
+    equipment: { ar: 'جهاز الخلفيات النائم', en: 'Lying Leg Curl Machine' },
+    equipmentType: 'machine',
+    defaultSets: 3,
+    defaultReps: '12-15',
+  },
+  {
+    id: 'cable_pull_through',
+    name: { ar: 'سحب كابل سفلي للخلفيات والجلوتس', en: 'Cable Pull-Through' },
+    category: 'hamstrings',
+    primaryMuscles: ['hamstrings', 'glutes'],
+    secondaryMuscles: ['lower_back'],
+    equipment: { ar: 'كابل سفلي وحبل', en: 'Low Cable & Rope' },
+    equipmentType: 'cable',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '12-15',
   },
 
-  // GLUTES
+  // ==================== GLUTES (3) ====================
   {
     id: 'hip_thrust',
     name: { ar: 'هيب ثراست بالبار (جلوتس)', en: 'Barbell Hip Thrust' },
     category: 'glutes',
     primaryMuscles: ['glutes'],
     secondaryMuscles: ['hamstrings', 'quads'],
-    equipment: { ar: 'بار وبنش', en: 'Barbell & Bench' },
+    equipment: { ar: 'بار أوليمبي وبنش', en: 'Barbell & Bench' },
+    equipmentType: 'barbell',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '10-12',
   },
@@ -353,33 +630,48 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     primaryMuscles: ['glutes', 'quads'],
     secondaryMuscles: ['hamstrings', 'calves'],
     equipment: { ar: 'دمبل', en: 'Dumbbells' },
+    equipmentType: 'dumbbell',
+    isCompound: true,
     defaultSets: 3,
     defaultReps: '12 / leg',
   },
+  {
+    id: 'cable_glute_kickback',
+    name: { ar: 'رفس خلفي للجلوتس بالكابل', en: 'Cable Glute Kickbacks' },
+    category: 'glutes',
+    primaryMuscles: ['glutes'],
+    secondaryMuscles: ['hamstrings'],
+    equipment: { ar: 'كابل سفلي ورباط كاحل', en: 'Low Cable & Ankle Strap' },
+    equipmentType: 'cable',
+    defaultSets: 3,
+    defaultReps: '12-15 / leg',
+  },
 
-  // CALVES
+  // ==================== CALVES (2) ====================
   {
     id: 'standing_calf_raise',
-    name: { ar: 'سمانة واقف (كالف رايز)', en: 'Standing Calf Raises' },
+    name: { ar: 'سمانة واقف على الجهاز', en: 'Standing Calf Raises' },
     category: 'calves',
     primaryMuscles: ['calves'],
     secondaryMuscles: [],
-    equipment: { ar: 'جهاز السمانة', en: 'Calf Machine' },
+    equipment: { ar: 'جهاز السمانة الواقف', en: 'Standing Calf Machine' },
+    equipmentType: 'machine',
     defaultSets: 3,
     defaultReps: '15-20',
   },
   {
     id: 'seated_calf_raise',
-    name: { ar: 'سمانة جالس', en: 'Seated Calf Raises' },
+    name: { ar: 'سمانة جالس على الجهاز', en: 'Seated Calf Raises' },
     category: 'calves',
     primaryMuscles: ['calves'],
     secondaryMuscles: [],
     equipment: { ar: 'جهاز السمانة الجالس', en: 'Seated Calf Machine' },
+    equipmentType: 'machine',
     defaultSets: 3,
     defaultReps: '15-20',
   },
 
-  // ABS / CORE
+  // ==================== ABS / CORE (4) ====================
   {
     id: 'plank',
     name: { ar: 'بلانك ثابت للبطن والكور', en: 'Forearm Plank' },
@@ -387,6 +679,7 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     primaryMuscles: ['abs'],
     secondaryMuscles: ['obliques', 'lower_back'],
     equipment: { ar: 'وزن الجسم', en: 'Bodyweight' },
+    equipmentType: 'bodyweight',
     defaultSets: 3,
     defaultReps: '45-60s',
   },
@@ -396,7 +689,8 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'abs',
     primaryMuscles: ['abs'],
     secondaryMuscles: ['obliques'],
-    equipment: { ar: 'كابل وحبل', en: 'Cable & Rope' },
+    equipment: { ar: 'كابل عالي وحبل', en: 'High Cable & Rope' },
+    equipmentType: 'cable',
     defaultSets: 3,
     defaultReps: '15-20',
   },
@@ -406,9 +700,21 @@ export const EXERCISE_LIBRARY: ExerciseItem[] = [
     category: 'abs',
     primaryMuscles: ['abs', 'obliques'],
     secondaryMuscles: ['forearms'],
-    equipment: { ar: 'عقلة', en: 'Pull-Up Bar' },
+    equipment: { ar: 'بار العقلة (وزن الجسم)', en: 'Pull-Up Bar (Bodyweight)' },
+    equipmentType: 'bodyweight',
     defaultSets: 3,
     defaultReps: '10-15',
+  },
+  {
+    id: 'ab_crunch_machine',
+    name: { ar: 'جهاز البطن (أب كرانش ماشين)', en: 'Seated Ab Crunch Machine' },
+    category: 'abs',
+    primaryMuscles: ['abs'],
+    secondaryMuscles: ['obliques'],
+    equipment: { ar: 'جهاز البطن', en: 'Ab Crunch Machine' },
+    equipmentType: 'machine',
+    defaultSets: 3,
+    defaultReps: '15-20',
   },
 ];
 
@@ -421,3 +727,39 @@ export const CATEGORY_BY_ID: Record<ExerciseCategory, { ar: string; en: string }
     ExerciseCategory,
     { ar: string; en: string }
   >;
+
+function normalizeExerciseText(val: string): string {
+  return val
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[^a-z0-9\u0600-\u06ff\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Matches a saved `weekly_plan_trainings.exercise_name` back to its structured ExerciseItem
+ * across English and Arabic names so equipment visuals and 3D muscle diagrams render automatically.
+ */
+export function findExerciseByName(name: string): ExerciseItem | undefined {
+  const target = normalizeExerciseText(name);
+  if (!target) return undefined;
+
+  // 1. Exact normalized match (EN, AR, or ID)
+  const exact = EXERCISE_LIBRARY.find(
+    (ex) =>
+      normalizeExerciseText(ex.name.en) === target ||
+      normalizeExerciseText(ex.name.ar) === target ||
+      ex.id === target
+  );
+  if (exact) return exact;
+
+  // 2. Partial substring match
+  return EXERCISE_LIBRARY.find((ex) => {
+    const en = normalizeExerciseText(ex.name.en);
+    const ar = normalizeExerciseText(ex.name.ar);
+    return en.includes(target) || target.includes(en) || ar.includes(target) || target.includes(ar);
+  });
+}
