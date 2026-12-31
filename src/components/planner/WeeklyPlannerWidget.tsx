@@ -1,19 +1,31 @@
 import {
   AlertCircle,
   CalendarDays,
+  Check,
   Dumbbell,
   Flame,
   Loader2,
   Moon,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   UtensilsCrossed,
+  X,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { EXERCISE_LIBRARY } from '../../data/exercises';
+import {
+  FOOD_PRESET_TABS,
+  getPresetName,
+  getPresetServing,
+  matchesFoodPresetSearch,
+  WEEKLY_FOOD_PRESETS,
+  type FoodPresetTab,
+  type WeeklyFoodPreset,
+} from '../../data/weeklyFoodPresets';
 import {
   addWeeklyPlanMeal,
   addWeeklyPlanTraining,
@@ -64,6 +76,34 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
   const [mealTitle, setMealTitle] = useState('');
   const [mealDesc, setMealDesc] = useState('');
   const [mealCalories, setMealCalories] = useState('');
+
+  // Meals Food Preset Picker (Search + Category Tabs)
+  const [foodSearch, setFoodSearch] = useState('');
+  const [foodCategory, setFoodCategory] = useState<FoodPresetTab>('all');
+  const [justAddedPresetId, setJustAddedPresetId] = useState<string | null>(null);
+
+  const filteredFoodPresets = useMemo(() => {
+    return WEEKLY_FOOD_PRESETS.filter((item) => {
+      if (foodCategory !== 'all' && item.category !== foodCategory) return false;
+      return matchesFoodPresetSearch(item, foodSearch);
+    });
+  }, [foodCategory, foodSearch]);
+
+  const handleSelectFoodPreset = (item: WeeklyFoodPreset) => {
+    const displayName = getPresetName(item, language);
+    const displayServing = getPresetServing(item, language);
+    const entryLine = `${displayName} — ${displayServing} (${item.calories} ${t('kcal')})`;
+    setMealDesc((prev) => (prev.trim() ? `${prev.trim()}\n${entryLine}` : entryLine));
+    setMealCalories((prev) => {
+      const parsed = parseInt(prev.trim(), 10);
+      const base = !Number.isNaN(parsed) && parsed > 0 ? parsed : 0;
+      return String(base + item.calories);
+    });
+    setJustAddedPresetId(item.id);
+    window.setTimeout(() => {
+      setJustAddedPresetId((curr) => (curr === item.id ? null : curr));
+    }, 900);
+  };
 
   // Add Training form
   const [showTrainingForm, setShowTrainingForm] = useState(false);
@@ -182,6 +222,8 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
       setMealTitle('');
       setMealDesc('');
       setMealCalories('');
+      setFoodSearch('');
+      setFoodCategory('all');
       setShowMealForm(false);
       showToast(t('mealAddedToast'));
     } catch (err) {
@@ -317,7 +359,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                     isSelected ? 'bg-black/30 text-white' : 'bg-[#991B1B]/30 text-[#FCA5A5]'
                   }`}
                 >
-                  {language === 'ar' ? 'راحة' : 'Rest'}
+                  {t('restDayShort')}
                 </span>
               )}
             </button>
@@ -463,25 +505,161 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
             (showMealForm ? (
               <form
                 onSubmit={(e) => void handleAddMeal(e)}
-                className="rounded-xl bg-[#09090B] border border-[#991B1B]/60 p-3.5 space-y-2.5"
+                dir={language === 'ar' ? 'rtl' : 'ltr'}
+                className="rounded-xl bg-[#09090B] border border-[#991B1B]/60 p-3.5 space-y-3"
               >
-                <p className="text-xs font-extrabold text-white">
-                  {t('addMealBtn')} ({t('mealLabel')} {currentDayMeals.length + 1})
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-extrabold text-white">
+                    {t('addMealBtn')} ({t('mealLabel')} {currentDayMeals.length + 1})
+                  </p>
+                  <span className="text-[10px] font-bold text-[#D4D4D8] tabular-nums">
+                    {filteredFoodPresets.length} {t('foodPresetItemsCount')}
+                  </span>
+                </div>
+
+                {/* Bilingual Food Preset Picker: Search Bar + Horizontal Category Tabs */}
+                <div className="rounded-xl bg-[#141417] border border-[#26262C] p-2.5 space-y-2.5">
+                  <div>
+                    <p className="text-[11px] font-extrabold text-white">
+                      {t('foodPresetPickerTitle')}
+                    </p>
+                    <p className="text-[10px] text-[#D4D4D8] mt-0.5">
+                      {t('foodPresetPickerHint')}
+                    </p>
+                  </div>
+
+                  {/* Search Bar */}
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={foodSearch}
+                      onChange={(e) => setFoodSearch(e.target.value)}
+                      placeholder={t('foodPresetSearchPlaceholder')}
+                      className="w-full rounded-xl bg-[#09090B] border border-[#26262C] ps-9 pe-8 py-2 text-xs text-white placeholder:text-zinc-500 text-start focus:border-[#991B1B] focus:outline-none"
+                    />
+                    {foodSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setFoodSearch('')}
+                        aria-label={t('clearFilters')}
+                        className="absolute top-1/2 -translate-y-1/2 end-2.5 p-0.5 rounded text-zinc-400 hover:text-white"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Horizontal Category Tabs */}
+                  <div
+                    role="tablist"
+                    aria-label={t('foodPresetPickerTitle')}
+                    className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+                  >
+                    {FOOD_PRESET_TABS.map((tab) => {
+                      const isActive = foodCategory === tab.id;
+                      const tabLabel = language === 'ar' ? tab.labelAr : tab.labelEn;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => setFoodCategory(tab.id)}
+                          className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors whitespace-nowrap ${
+                            isActive
+                              ? 'bg-[#991B1B] text-white border-[#991B1B]'
+                              : 'bg-[#09090B] text-[#D4D4D8] border-[#26262C] hover:border-[#991B1B]/60 hover:text-white'
+                          }`}
+                        >
+                          {tabLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Filtered Food Presets List */}
+                  <div className="max-h-52 overflow-y-auto space-y-1.5 pe-0.5">
+                    {filteredFoodPresets.length === 0 ? (
+                      <div className="rounded-xl bg-[#09090B] border border-[#26262C] p-3 text-center space-y-1.5">
+                        <p className="text-[11px] text-zinc-400">{t('noMatchingFoods')}</p>
+                        {(foodSearch || foodCategory !== 'all') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFoodSearch('');
+                              setFoodCategory('all');
+                            }}
+                            className="text-[11px] font-bold text-[#FCA5A5] hover:text-white underline"
+                          >
+                            {t('clearFilters')}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      filteredFoodPresets.map((item) => {
+                        const isJustAdded = justAddedPresetId === item.id;
+                        const displayName = getPresetName(item, language);
+                        const displayServing = getPresetServing(item, language);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleSelectFoodPreset(item)}
+                            className={`w-full rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2 text-start transition-colors ${
+                              isJustAdded
+                                ? 'bg-[#1C1214] border-[#991B1B] text-white'
+                                : 'bg-[#09090B] border-[#26262C] hover:border-[#991B1B]/70 text-white'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[11px] font-bold text-white leading-snug truncate">
+                                {displayName}
+                              </p>
+                              <p className="text-[10px] text-[#D4D4D8] mt-0.5 truncate">
+                                {displayServing}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#141417] border border-[#26262C] text-[10px] font-extrabold text-white tabular-nums">
+                                <Flame className="w-2.5 h-2.5 text-[#DC2626]" />
+                                {item.calories} {t('kcal')}
+                              </span>
+                              <span
+                                className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-colors ${
+                                  isJustAdded
+                                    ? 'bg-[#991B1B] border-[#991B1B] text-white'
+                                    : 'bg-[#141417] border-[#26262C] text-[#FCA5A5]'
+                                }`}
+                              >
+                                {isJustAdded ? (
+                                  <Check className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Plus className="w-3.5 h-3.5" />
+                                )}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
                 <input
                   type="text"
                   value={mealTitle}
                   onChange={(e) => setMealTitle(e.target.value)}
                   placeholder={t('mealTitlePlaceholder')}
-                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white focus:border-[#991B1B] focus:outline-none"
+                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white text-start focus:border-[#991B1B] focus:outline-none"
                 />
                 <textarea
-                  rows={2}
+                  rows={3}
                   required
                   value={mealDesc}
                   onChange={(e) => setMealDesc(e.target.value)}
                   placeholder={t('mealDescPlaceholder')}
-                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white focus:border-[#991B1B] focus:outline-none"
+                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white text-start focus:border-[#991B1B] focus:outline-none"
                 />
                 <input
                   type="number"
@@ -491,7 +669,7 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                   value={mealCalories}
                   onChange={(e) => setMealCalories(e.target.value)}
                   placeholder={t('mealCaloriesPlaceholder')}
-                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white tabular-nums focus:border-[#991B1B] focus:outline-none"
+                  className="w-full rounded-xl bg-[#141417] border border-[#26262C] px-3 py-2 text-xs text-white text-start tabular-nums focus:border-[#991B1B] focus:outline-none"
                 />
                 <div className="flex items-center gap-2 pt-0.5">
                   <button
@@ -508,7 +686,11 @@ export const WeeklyPlannerWidget: React.FC<WeeklyPlannerWidgetProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowMealForm(false)}
+                    onClick={() => {
+                      setShowMealForm(false);
+                      setFoodSearch('');
+                      setFoodCategory('all');
+                    }}
                     className="px-3.5 py-2 rounded-xl bg-[#141417] border border-[#26262C] text-xs font-bold text-[#D4D4D8] hover:text-white"
                   >
                     {t('cancel')}
