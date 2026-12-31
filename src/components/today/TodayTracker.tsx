@@ -14,10 +14,13 @@ import {
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { EGYPTIAN_FOODS } from '../../data/egyptianFoods';
 import { formatLocalDateHeading, formatWaterLiters } from '../../utils/date';
+import { WeeklyPlannerWidget } from '../planner/WeeklyPlannerWidget';
 
 export const TodayTracker: React.FC = () => {
+  const { user } = useAuth();
   const {
     language,
     t,
@@ -299,6 +302,9 @@ export const TodayTracker: React.FC = () => {
           ))}
         </div>
       </section>
+
+      {/* 3. CLIENT 7-DAY WEEKLY PLANNER (Read-only for trainees/clients) */}
+      {user?.id && <WeeklyPlannerWidget clientId={user.id} canEdit={false} />}
 
       {/* LOG FOOD MODAL */}
       {showFoodModal &&

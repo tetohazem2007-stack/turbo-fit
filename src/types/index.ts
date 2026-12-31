@@ -175,3 +175,35 @@ export interface CoachSubmission {
   created_at: string;
   payload: CoachSubmissionPayload;
 }
+
+// 7-Day Weekly Planner (Supabase tables: weekly_plan_days, weekly_plan_meals, weekly_plan_trainings)
+export interface WeeklyPlanDay {
+  id: string;
+  client_id: string;
+  day_of_week: number; // 1..7
+  is_rest_day: boolean;
+  notes: string | null;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export interface WeeklyPlanMeal {
+  id: string;
+  day_id: string;
+  meal_number: number;
+  title: string | null;
+  food_description: string;
+  calories: number | null;
+  created_at: string;
+}
+
+export interface WeeklyPlanTraining {
+  id: string;
+  day_id: string;
+  exercise_order: number;
+  exercise_name: string;
+  sets_reps: string;
+  notes: string | null;
+  created_at: string;
+}
+

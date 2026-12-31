@@ -9,6 +9,9 @@ import type {
   FoodLogEntry,
   SubmissionStatus,
   UserProfile,
+  WeeklyPlanDay,
+  WeeklyPlanMeal,
+  WeeklyPlanTraining,
 } from '../types';
 
 const rawUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
@@ -410,3 +413,165 @@ export async function updateSubmissionStatus(
   if (error || !data) throw error || new Error('Failed to update submission status');
   return data as CoachSubmission;
 }
+
+// ============================================================================
+// 6. 7-DAY WEEKLY PLANNER (weekly_plan_days, weekly_plan_meals, weekly_plan_trainings)
+// ============================================================================
+
+export interface WeeklyPlanData {
+  days: WeeklyPlanDay[];
+  meals: WeeklyPlanMeal[];
+  trainings: WeeklyPlanTraining[];
+}
+
+export async function fetchWeeklyPlanForClient(clientId: string): Promise<WeeklyPlanData> {
+  const { data: dayRows, error: daysError } = await supabase
+    .from('weekly_plan_days')
+    .select('id, client_id, day_of_week, is_rest_day, notes, updated_by, updated_at')
+    .eq('client_id', clientId)
+    .order('day_of_week', { ascending: true });
+
+  if (daysError) throw daysError;
+  const days = (dayRows || []) as WeeklyPlanDay[];
+
+  if (days.length === 0) {
+    return { days: [], meals: [], trainings: [] };
+  }
+
+  const dayIds = days.map((d) => d.id);
+
+  const [mealsRes, trainingsRes] = await Promise.all([
+    supabase
+      .from('weekly_plan_meals')
+      .select('id, day_id, meal_number, title, food_description, calories, created_at')
+      .in('day_id', dayIds)
+      .order('meal_number', { ascending: true })
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('weekly_plan_trainings')
+      .select('id, day_id, exercise_order, exercise_name, sets_reps, notes, created_at')
+      .in('day_id', dayIds)
+      .order('exercise_order', { ascending: true })
+      .order('created_at', { ascending: true }),
+  ]);
+
+  if (mealsRes.error) throw mealsRes.error;
+  if (trainingsRes.error) throw trainingsRes.error;
+
+  return {
+    days,
+    meals: (mealsRes.data || []) as WeeklyPlanMeal[],
+    trainings: (trainingsRes.data || []) as WeeklyPlanTraining[],
+  };
+}
+
+export async function ensureWeeklyPlanDay(params: {
+  clientId: string;
+  dayOfWeek: number;
+  updatedBy: string;
+  isRestDay?: boolean;
+  notes?: string | null;
+}): Promise<WeeklyPlanDay> {
+  const { data: existing, error: fetchErr } = await supabase
+    .from('weekly_plan_days')
+    .select('id, client_id, day_of_week, is_rest_day, notes, updated_by, updated_at')
+    .eq('client_id', params.clientId)
+    .eq('day_of_week', params.dayOfWeek)
+    .maybeSingle();
+
+  if (fetchErr) throw fetchErr;
+
+  if (existing && params.isRestDay === undefined && params.notes === undefined) {
+    return existing as WeeklyPlanDay;
+  }
+
+  const payload = {
+    client_id: params.clientId,
+    day_of_week: params.dayOfWeek,
+    is_rest_day: params.isRestDay ?? (existing ? Boolean(existing.is_rest_day) : false),
+    notes: params.notes !== undefined ? params.notes : existing?.notes ?? null,
+    updated_by: params.updatedBy,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (existing) {
+    const { data, error } = await supabase
+      .from('weekly_plan_days')
+      .update(payload)
+      .eq('id', existing.id)
+      .select('id, client_id, day_of_week, is_rest_day, notes, updated_by, updated_at')
+      .single();
+
+    if (error || !data) throw error || new Error('Failed to update weekly plan day');
+    return data as WeeklyPlanDay;
+  }
+
+  const { data, error } = await supabase
+    .from('weekly_plan_days')
+    .insert(payload)
+    .select('id, client_id, day_of_week, is_rest_day, notes, updated_by, updated_at')
+    .single();
+
+  if (error || !data) throw error || new Error('Failed to create weekly plan day');
+  return data as WeeklyPlanDay;
+}
+
+export async function addWeeklyPlanMeal(params: {
+  dayId: string;
+  mealNumber: number;
+  title?: string;
+  foodDescription: string;
+  calories?: number | null;
+}): Promise<WeeklyPlanMeal> {
+  const { data, error } = await supabase
+    .from('weekly_plan_meals')
+    .insert({
+      day_id: params.dayId,
+      meal_number: params.mealNumber,
+      title: params.title?.trim() || null,
+      food_description: params.foodDescription.trim(),
+      calories:
+        typeof params.calories === 'number' && !Number.isNaN(params.calories) && params.calories >= 0
+          ? Math.round(params.calories)
+          : null,
+    })
+    .select('id, day_id, meal_number, title, food_description, calories, created_at')
+    .single();
+
+  if (error || !data) throw error || new Error('Failed to add weekly plan meal');
+  return data as WeeklyPlanMeal;
+}
+
+export async function deleteWeeklyPlanMeal(mealId: string): Promise<void> {
+  const { error } = await supabase.from('weekly_plan_meals').delete().eq('id', mealId);
+  if (error) throw error;
+}
+
+export async function addWeeklyPlanTraining(params: {
+  dayId: string;
+  exerciseOrder: number;
+  exerciseName: string;
+  setsReps: string;
+  notes?: string;
+}): Promise<WeeklyPlanTraining> {
+  const { data, error } = await supabase
+    .from('weekly_plan_trainings')
+    .insert({
+      day_id: params.dayId,
+      exercise_order: params.exerciseOrder,
+      exercise_name: params.exerciseName.trim(),
+      sets_reps: params.setsReps.trim() || '3 × 10-12',
+      notes: params.notes?.trim() || null,
+    })
+    .select('id, day_id, exercise_order, exercise_name, sets_reps, notes, created_at')
+    .single();
+
+  if (error || !data) throw error || new Error('Failed to add weekly plan exercise');
+  return data as WeeklyPlanTraining;
+}
+
+export async function deleteWeeklyPlanTraining(trainingId: string): Promise<void> {
+  const { error } = await supabase.from('weekly_plan_trainings').delete().eq('id', trainingId);
+  if (error) throw error;
+}
+

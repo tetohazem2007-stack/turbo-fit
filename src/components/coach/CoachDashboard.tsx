@@ -60,6 +60,7 @@ import type {
   UserProfile,
 } from '../../types';
 import { formatLocalDateHeading, formatWaterLiters } from '../../utils/date';
+import { WeeklyPlannerWidget } from '../planner/WeeklyPlannerWidget';
 import { MuscleAnatomySVG } from '../workout/MuscleAnatomySVG';
 
 type CoachSection = 'clients' | 'submissions' | 'staff';
@@ -462,6 +463,9 @@ export const CoachDashboard: React.FC = () => {
             {t('saveTargetsBtn')}
           </button>
         </form>
+
+        {/* 1.5. 7-DAY WEEKLY PLANNER (Coach/Admin Editable: Rest Day, Meals, Training) */}
+        <WeeklyPlannerWidget clientId={selectedClient.id} canEdit={true} />
 
         {/* 2. ASSIGN EXERCISES (Default 3 Sets — No Videos) */}
         <div className="card-surface rounded-2xl p-4 space-y-3">
