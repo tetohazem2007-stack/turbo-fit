@@ -90,7 +90,7 @@ function inferAtlasRegion(primary: MuscleGroup[], secondary: MuscleGroup[]): Atl
  */
 function computeSmartViewBox(primary: MuscleGroup[], secondary: MuscleGroup[]): string {
   if (primary.length === 0) {
-    return '16 8 188 326';
+    return '4 2 212 336';
   }
 
   const hasUpper = primary.some((m) => UPPER_MUSCLES.has(m));
@@ -99,52 +99,52 @@ function computeSmartViewBox(primary: MuscleGroup[], secondary: MuscleGroup[]): 
 
   // Full-body compound (e.g. deadlift spanning lower + back)
   if ((hasUpper && hasLower) || (hasLower && primary.includes('lower_back') && secondary.includes('lats'))) {
-    return '16 8 188 326';
+    return '4 2 212 336';
   }
 
-  // Calves-only zoom (lower legs clearly framed)
+  // Calves-only zoom (lower legs clearly framed with padding)
   if (primary.every((m) => m === 'calves')) {
-    return '40 202 140 132';
+    return '30 198 160 138';
   }
 
-  // Forearms-focused zoom
+  // Forearms-focused zoom (extra horizontal margin for hands/arms)
   if (primary.every((m) => m === 'forearms')) {
-    return '10 92 200 136';
+    return '2 88 216 144';
   }
 
-  // Deltoids & Traps tight upper-shoulder zoom (never microscopic!)
+  // Deltoids & Traps tight upper-shoulder zoom with comfortable outer padding
   if (
     primary.every(
       (m) => m === 'front_delts' || m === 'side_delts' || m === 'rear_delts' || m === 'traps'
     )
   ) {
-    return '22 28 176 156';
+    return '12 24 196 164';
   }
 
   // Arms (Biceps / Triceps / Forearms) zoom
   if (primary.every((m) => m === 'biceps' || m === 'triceps' || m === 'forearms')) {
-    return '12 52 196 164';
+    return '4 48 212 172';
   }
 
   // Upper Torso (Chest / Lats / Upper Back) zoom
   if (hasUpper && !hasLower) {
-    return '18 34 184 166';
+    return '10 30 200 174';
   }
 
   // Core / Abs / Lower Back zoom
   if (hasCore && !hasLower && !hasUpper) {
-    return '32 76 156 150';
+    return '22 72 176 158';
   }
 
   // Lower body (Quads / Hamstrings / Glutes) zoom
   if (hasLower && !hasUpper) {
     if (primary.includes('hamstrings') && !primary.includes('quads')) {
-      return '36 146 148 164';
+      return '26 142 168 172';
     }
-    return '32 142 156 168';
+    return '22 138 176 176';
   }
 
-  return '16 8 188 326';
+  return '4 2 212 336';
 }
 
 /**
@@ -213,29 +213,26 @@ const MedSchoolAtlasCallout: React.FC<{
     core: { ar: 'عضلات البطن والكور', en: 'Abdominal Wall' },
   };
 
-  const activeHeads = focus?.activeHeads || [];
-  const assistingHeads = focus?.assistingHeads || [];
-
   return (
     <div
       dir={language === 'ar' ? 'rtl' : 'ltr'}
-      className="rounded-xl bg-[#0C0C10] border border-[#26262C] p-2.5 flex flex-col justify-between gap-2 h-full min-w-0"
+      className="rounded-xl bg-[#0C0C10] border border-[#202026] p-2 flex flex-col justify-between gap-1.5 h-full min-w-0"
     >
       <div className="space-y-0.5 text-start">
-        <span className="text-[9px] font-extrabold uppercase tracking-wider text-[#FCA5A5] block">
+        <span className="text-[9px] font-extrabold uppercase tracking-wider text-[#FCA5A5] block leading-tight">
           {t('atlasCalloutTitle')}
         </span>
-        <p className="text-[11px] font-extrabold text-white leading-tight truncate">
+        <p className="text-[10.5px] font-extrabold text-white leading-snug whitespace-normal break-words">
           {regionTitleMap[region][language]}
         </p>
       </div>
 
-      {/* Standardized Anatomical Fiber-Shaded Zoom Plate (140x132 normalized) */}
-      <div className="flex items-center justify-center rounded-lg bg-[#09090B] border border-[#202026] p-1.5">
+      {/* Standardized Anatomical Fiber-Shaded Zoom Plate with generous outer viewBox padding */}
+      <div className="flex-1 flex items-center justify-center rounded-lg bg-[#09090B] border border-[#202026] p-1.5 min-h-[120px]">
         <svg
-          viewBox="0 0 140 132"
+          viewBox="-10 -4 160 140"
           preserveAspectRatio="xMidYMid meet"
-          className="w-full h-[116px] select-none"
+          className="w-full h-full max-h-[146px] select-none"
           aria-hidden="true"
         >
           <defs>
@@ -686,31 +683,6 @@ const MedSchoolAtlasCallout: React.FC<{
           )}
         </svg>
       </div>
-
-      {/* Exact Anatomical Head Callout List */}
-      <div className="space-y-1 text-start">
-        {activeHeads.length > 0 ? (
-          activeHeads.slice(0, 3).map((head, i) => (
-            <div key={i} className="flex items-center gap-1.5 text-[10px] text-white font-bold leading-snug">
-              <span className="w-2 h-2 rounded-full bg-[#EF4444] shrink-0" />
-              <span className="truncate">{head[language]}</span>
-            </div>
-          ))
-        ) : (
-          primaryMuscles.slice(0, 3).map((m) => (
-            <div key={m} className="flex items-center gap-1.5 text-[10px] text-white font-bold leading-snug">
-              <span className="w-2 h-2 rounded-full bg-[#EF4444] shrink-0" />
-              <span className="truncate">{MUSCLE_LABELS[m][language]}</span>
-            </div>
-          ))
-        )}
-        {assistingHeads.slice(0, 1).map((head, i) => (
-          <div key={`a-${i}`} className="flex items-center gap-1.5 text-[9.5px] text-[#C9989E] font-medium leading-snug">
-            <span className="w-2 h-2 rounded-full bg-[#72434A] border border-[#C9989E]/70 shrink-0" />
-            <span className="truncate">{head[language]}</span>
-          </div>
-        ))}
-      </div>
     </div>
   );
 };
@@ -848,8 +820,8 @@ export const MuscleAnatomySVG: React.FC<MuscleAnatomySVGProps> = ({
     <div dir={language === 'ar' ? 'rtl' : 'ltr'} className="w-full space-y-2">
       {/* 3D Anatomical Panel + Single Clean Front/Back Toggle Pill */}
       <div className="rounded-xl bg-[#09090B] border border-[#26262C] p-2.5 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[10.5px] font-extrabold text-[#D4D4D8] truncate">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-extrabold text-[#D4D4D8] whitespace-normal leading-snug">
             {t('muscleAnatomyTitle')}
           </span>
 
@@ -877,11 +849,11 @@ export const MuscleAnatomySVG: React.FC<MuscleAnatomySVGProps> = ({
           </button>
         </div>
 
-        {/* Main 3D-Shaded Body (Auto-Framed) + Med-School Atlas Segment Callout side-by-side */}
-        <div className="grid grid-cols-[1.06fr_0.94fr] gap-2 items-stretch">
+        {/* Main 3D-Shaded Body (Auto-Framed) + Med-School Atlas Visual Plate side-by-side */}
+        <div className="grid grid-cols-2 gap-2.5 items-stretch">
           {/* Standardized uniform-proportion 3D Body Frame */}
           <div
-            className={`rounded-xl bg-[#0C0C10] border border-[#202026] p-1.5 flex items-center justify-center overflow-hidden ${frameHeightClass}`}
+            className={`rounded-xl bg-[#0C0C10] border border-[#202026] p-2 flex items-center justify-center ${frameHeightClass}`}
           >
             {activeSide === 'front' ? (
               <svg
@@ -1134,30 +1106,66 @@ export const MuscleAnatomySVG: React.FC<MuscleAnatomySVGProps> = ({
             )}
           </div>
 
-          {/* Right: Crisp Med-School Atlas Segment Callout Card */}
-          <MedSchoolAtlasCallout
-            region={atlasRegion}
-            primaryMuscles={primaryMuscles}
-            secondaryMuscles={secondaryMuscles}
-            focus={anatomicalFocus}
-            uid={uid}
-          />
+          {/* Right: Crisp Med-School Atlas Visual Plate */}
+          <div className={frameHeightClass}>
+            <MedSchoolAtlasCallout
+              region={atlasRegion}
+              primaryMuscles={primaryMuscles}
+              secondaryMuscles={secondaryMuscles}
+              focus={anatomicalFocus}
+              uid={uid}
+            />
+          </div>
         </div>
+
+        {/* Full-Width Responsive Anatomical Head Callout Row (Zero Truncation / Zero Clipping) */}
+        {(anatomicalFocus?.activeHeads?.length ||
+          anatomicalFocus?.assistingHeads?.length ||
+          primaryMuscles.length > 0) && (
+          <div className="rounded-xl bg-[#0C0C10] border border-[#202026] px-2.5 py-2 space-y-1.5">
+            <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-[#FCA5A5] block text-start">
+              {t('atlasCalloutTitle')}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(anatomicalFocus?.activeHeads && anatomicalFocus.activeHeads.length > 0
+                ? anatomicalFocus.activeHeads
+                : primaryMuscles.map((m) => MUSCLE_LABELS[m])
+              ).map((head, i) => (
+                <span
+                  key={`ah-${i}`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1A0D0F] border border-[#991B1B]/70 text-[11px] font-bold text-white whitespace-normal break-words leading-snug"
+                >
+                  <span className="w-2 h-2 rounded-full bg-[#EF4444] shrink-0" />
+                  <span>{head[language]}</span>
+                </span>
+              ))}
+              {(anatomicalFocus?.assistingHeads || []).map((head, i) => (
+                <span
+                  key={`sh-${i}`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#191214] border border-[#6E3E45]/70 text-[10.5px] font-semibold text-[#D9A7AE] whitespace-normal break-words leading-snug"
+                >
+                  <span className="w-2 h-2 rounded-full bg-[#72434A] border border-[#C9989E]/70 shrink-0" />
+                  <span>{head[language]}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Legend: Vivid Red (Primary) vs Softer Muted Rose Tint (Assisting) */}
       {showLegend && (
-        <div className="flex flex-wrap items-center justify-center gap-3.5 text-[10.5px] text-[#D4D4D8]">
-          <span className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[10.5px] text-[#D4D4D8]">
+          <span className="inline-flex items-center gap-1.5 whitespace-normal">
             <span
-              className="inline-block w-2.5 h-2.5 rounded-full border border-[#FCA5A5]"
+              className="inline-block w-2.5 h-2.5 rounded-full border border-[#FCA5A5] shrink-0"
               style={{ background: 'linear-gradient(135deg, #FF5252, #991B1B)' }}
             />
             {t('primaryMuscle')}
           </span>
-          <span className="flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1.5 whitespace-normal">
             <span
-              className="inline-block w-2.5 h-2.5 rounded-full border border-[#C48D95]"
+              className="inline-block w-2.5 h-2.5 rounded-full border border-[#C48D95] shrink-0"
               style={{ background: 'linear-gradient(135deg, #A66770, #4A2A30)' }}
             />
             {t('assistingMuscle')}
@@ -1165,13 +1173,13 @@ export const MuscleAnatomySVG: React.FC<MuscleAnatomySVGProps> = ({
         </div>
       )}
 
-      {/* Active Muscle Segment Badges (Exact Deltoid Segments — Never Generic Shoulders) */}
+      {/* Active Muscle Segment Badges (Exact Deltoid Segments — Never Truncated or Clipped) */}
       {showBadges && (primaryMuscles.length > 0 || secondaryMuscles.length > 0) && (
         <div className="flex flex-wrap justify-center gap-1.5">
           {primaryMuscles.map((m) => (
             <span
               key={`p-${m}`}
-              className="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold bg-[#991B1B] text-white border border-[#EF4444]/75"
+              className="px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold bg-[#991B1B] text-white border border-[#EF4444]/75 whitespace-normal break-words text-center leading-snug"
             >
               {MUSCLE_LABELS[m][language]}
             </span>
@@ -1181,7 +1189,7 @@ export const MuscleAnatomySVG: React.FC<MuscleAnatomySVGProps> = ({
             .map((m) => (
               <span
                 key={`s-${m}`}
-                className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#2A1B1E] text-[#D9A7AE] border border-[#6E3E45]/75"
+                className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#2A1B1E] text-[#D9A7AE] border border-[#6E3E45]/75 whitespace-normal break-words text-center leading-snug"
               >
                 {MUSCLE_LABELS[m][language]}
               </span>
